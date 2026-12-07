@@ -1,94 +1,43 @@
 @import "tailwindcss";
 
-* {
-  margin: 0;
-  padding: 0;
+:root {
+  color-scheme: light;
+  --background: #eff1f5;
+  --surface: #e6e9ef;
+  --text: #4c4f69;
+  --text-muted: #6c6f85;
+  --accent: #1e66f5;
+  --border: #bcc0cc;
+  --border-hover: #acb0be;
 }
 
-body {
-  font-family: "Arial", sans-serif;
-  background-color: #131516;
-  color: #e8e6e3;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --background: #1e1e2e;
+    --surface: #181825;
+    --text: #cdd6f4;
+    --text-muted: #a6adc8;
+    --accent: #89b4fa;
+    --border: #45475a;
+    --border-hover: #585b70;
+  }
 }
 
-.container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 2rem;
-  text-align: center;
-  gap: 2rem;
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-border: var(--border);
+  --color-border-hover: var(--border-hover);
 }
 
-.logos {
-  display: flex;
-  align-items: center;
-  gap: 2rem;
-}
-
-.logo {
-  height: 8rem;
-  transition: filter 0.3s ease;
-}
-
-.logo:hover {
-  filter: drop-shadow(0 0 2rem rgba(255, 255, 255, 0.5));
-}
-
-.plus {
-  font-size: 3rem;
-  font-weight: 300;
-  opacity: 0.5;
-}
-
-h1 {
-  font-size: 3rem;
-  font-weight: 700;
-  margin: 0;
-}
-
-.description {
-  font-size: 1.25rem;
-  opacity: 0.8;
-  margin: 0;
-}
-
-.links {
-  display: flex;
-  gap: 2rem;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-a {
-  color: #3391ff;
-  text-decoration: none;
-}
-
-.links a {
-  padding: 0.75rem 1.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 0.5rem;
-  transition: all 0.3s ease;
-}
-
-.links a:hover {
-  border-color: rgba(255, 255, 255, 0.5);
-}
-
-.counter {
-  color: #fbfbfe;
-  padding: 1rem 2rem;
-  font-size: 1.125rem;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-radius: 0.5rem;
-  background: transparent;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.counter:hover {
-  border-color: rgba(255, 255, 255, 0.6);
+@layer base {
+  body {
+    min-height: 100vh;
+    background-color: var(--background);
+    color: var(--text);
+  }
 }
