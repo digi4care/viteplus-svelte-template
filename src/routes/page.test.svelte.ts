@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { sum } from "./+page.svelte";
+import { sum } from "#lib/sum";
 
 test("Multiplier", () => {
   let count = $state(0);

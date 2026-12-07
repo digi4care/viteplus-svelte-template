@@ -1,6 +1,10 @@
 {
   "extends": "$app/tsconfig",
   "compilerOptions": {
+    "paths": {
+      "#lib": ["./src/lib/index.ts"],
+      "#lib/*": ["./src/lib/*.ts", "./src/lib/*"]
+    },
     "target": "ES2024",
     "useDefineForClassFields": true,
     "module": "ESNext",

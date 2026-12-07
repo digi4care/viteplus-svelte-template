@@ -1,0 +1,15 @@
+<script lang="ts">
+  interface Props {
+    count: number;
+    onclick: () => void;
+  }
+
+  let { count, onclick }: Props = $props();
+</script>
+
+<button
+  {onclick}
+  class="cursor-pointer rounded-lg border-2 border-border bg-transparent px-8 py-4 text-lg text-text transition-colors hover:border-border-hover"
+>
+  Clicks: {count}
+</button>
