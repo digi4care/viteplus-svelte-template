@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./lib/assets/fonts/inter-latin-variable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./lib/assets/fonts/manrope-latin-variable.woff2") format("woff2");
+}
+
 :root {
   color-scheme: light;
   --background: #eff1f5;
@@ -56,10 +72,25 @@
   --color-border-hover: var(--border-hover);
 }
 
+@theme {
+  --font-body: "Inter", sans-serif;
+  --font-heading: "Manrope", sans-serif;
+}
+
 @layer base {
   body {
     min-height: 100vh;
     background-color: var(--background);
     color: var(--text);
+    font-family: var(--font-body);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-heading);
   }
 }
