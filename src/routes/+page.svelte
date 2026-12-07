@@ -14,7 +14,9 @@
   import viteplus from "#lib/assets/viteplus.svg";
 </script>
 
-<div class="flex min-h-screen flex-col items-center justify-center gap-8 p-8 text-center">
+<div
+  class="flex min-h-[calc(100vh-3.5rem)] flex-col items-center justify-center gap-8 p-8 text-center"
+>
   <div class="flex items-center gap-8">
     <img
       src={viteplus}
