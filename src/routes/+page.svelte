@@ -1,17 +1,7 @@
-<script lang="ts" module>
-  export function sum(getCount: () => number, initial: number = 0) {
-    return {
-      get value() {
-        return getCount() + initial;
-      },
-    };
-  }
-</script>
-
 <script lang="ts">
-  let count = $state(0);
   import svelte from "#lib/assets/svelte.svg";
   import viteplus from "#lib/assets/viteplus.svg";
+  import ClickCounter from "#lib/components/ClickCounter.svelte";
 </script>
 
 <div
@@ -46,12 +36,7 @@
       SvelteKit Documentation
     </a>
   </div>
-  <button
-    onclick={() => (count = sum(() => count, 1).value)}
-    class="cursor-pointer rounded-lg border-2 border-border bg-transparent px-8 py-4 text-lg text-text transition-colors hover:border-border-hover"
-  >
-    Clicks: {count}
-  </button>
+  <ClickCounter />
 
   <p class="text-sm text-text-muted">
     Made by
