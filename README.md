@@ -1,8 +1,8 @@
 # VitePlus + SvelteKit Starter Template
 
-**A TypeScript + Vite+ + SvelteKit + Tailwind CSS starter, intended for
-installation via the Vite+ CLI once the planned Digi4Care GitHub repository is
-published.**
+**A TypeScript + Vite+ + SvelteKit + Tailwind CSS starter, published at
+[`digi4care/viteplus-svelte-template`](https://github.com/digi4care/viteplus-svelte-template)
+for scaffolding with the Vite+ CLI.**
 One config file, one CLI: SvelteKit 3 with Svelte 5 runes, strict TypeScript,
 Tailwind CSS v4, Vitest, lint, format and typecheck — all driven by the
 Vite+ (`vp`) toolchain instead of a pile of separate tools.
@@ -118,8 +118,8 @@ in `<script lang="ts" module>` exports and is imported directly by tests.
 ## 🚀 Quick Start
 
 Install the Vite+ CLI once (see the
-[installation guide](https://viteplus.dev/guide/#install-vp-globally)), then create a
-project from this template once the repository is published:
+[installation guide](https://viteplus.dev/guide/#install-vp-globally)), then scaffold a
+project from this public repository:
 
 ```sh
 # create a new project from the GitHub template
@@ -135,10 +135,8 @@ vp dev
 ```
 
 > [!NOTE]
-> The Digi4Care GitHub repository does not exist yet. The command above
-> targets the intended future repository
-> `https://github.com/digi4care/viteplus-svelte-template` and will not work
-> until the repository is actually created and published.
+> The source repository is
+> `https://github.com/digi4care/viteplus-svelte-template`.
 
 pnpm is the pinned package manager (`pnpm@12.27.0`); the
 `prepare` script runs `vp config` after install.
@@ -179,6 +177,11 @@ Two workflows in `.github/workflows/` handle shipping:
 - **`web.yml`** — runs on every PR and push to `main`, `master` or `develop`,
   and again after CI succeeds; builds and deploys `build/` to the `gh-pages`
   branch, but the deploy step runs only from `main` or `master`.
+
+> [!NOTE]
+> The workflow publishes build files to `gh-pages`, but GitHub Pages is
+> currently disabled for this repository; the website is not served until
+> Pages is enabled in the repository settings.
 
 The production base path (`paths.base = /<package-name>`) exists for exactly
 this hosting setup; if you deploy elsewhere, adjust or remove it in
