@@ -17,7 +17,7 @@ Vite+ (`vp`) toolchain instead of a pile of separate tools.
 ![Vite+](https://img.shields.io/badge/Vite+-1.9-646CFF?style=flat-square)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38BDF8?style=flat-square&logo=tailwindcss&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&logo=typescript&logoColor=white)
-![pnpm](https://img.shields.io/badge/pnpm-12.25-F69220?style=flat-square&logo=pnpm&logoColor=white)
+![pnpm](https://img.shields.io/badge/pnpm-12.27-F69220?logo=pnpm&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-26.14-339933?style=flat-square&logo=node.js&logoColor=white)
 
 ---
@@ -140,7 +140,7 @@ vp dev
 > `https://github.com/digi4care/viteplus-svelte-template` and will not work
 > until the repository is actually created and published.
 
-[pnpm](https://pnpm.io/) is the pinned package manager (`pnpm@12.25.1`); the
+pnpm is the pinned package manager (`pnpm@12.27.0`); the
 `prepare` script runs `vp config` after install.
 
 ---

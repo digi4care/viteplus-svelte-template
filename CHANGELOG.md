@@ -18,6 +18,9 @@ change at any time and the public API is not considered stable.
 
 ### Changed
 
+- Updated dependencies within the current majors: SvelteKit 3.5.0, Svelte
+  5.60.2, `@sveltejs/vite-plugin-svelte` 7.3.3 and pnpm 12.27.0.
+
 - The Quick Start command now targets the intended future repository
   `https://github.com/digi4care/viteplus-svelte-template`
   (`vp create github:digi4care/viteplus-svelte-template`, scaffolding into
