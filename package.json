@@ -1,0 +1,52 @@
+{
+  "name": "viteplus-svelte-template",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vite+ and SvelteKit starter template with TypeScript and Tailwind CSS.",
+  "keywords": [
+    "svelte",
+    "sveltekit",
+    "tailwindcss",
+    "template",
+    "typescript",
+    "vite",
+    "vite-plus"
+  ],
+  "homepage": "https://github.com/digi4care/viteplus-svelte-template",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/digi4care/viteplus-svelte-template.git"
+  },
+  "type": "module",
+  "imports": {
+    "#lib": "./src/lib/index.ts",
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp check && vp build",
+    "preview": "vp preview",
+    "prepare": "vp config",
+    "check": "vp check",
+    "test": "vp test"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@typescript/native": "catalog:",
+    "npm-check-updates": "^23.1.1",
+    "svelte": "^5.60.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+  },
+  "packageManager": "pnpm@12.27.0"
+}
