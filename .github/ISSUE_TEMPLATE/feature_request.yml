@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement to the starter template.
+body:
+  - type: markdown
+    attributes:
+      value: Before submitting, search existing issues. Do not include security vulnerability details here; use GitHub Security Advisories.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+      description: Describe the need or limitation you encountered.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to change?
+      description: Describe the improvement you are proposing.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Describe any alternatives or workarounds you considered.
+    validations:
+      required: false

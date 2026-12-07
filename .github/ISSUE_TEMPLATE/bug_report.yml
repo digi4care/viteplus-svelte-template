@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a reproducible problem with the starter template.
+body:
+  - type: markdown
+    attributes:
+      value: Before submitting, search existing issues. For security vulnerabilities, use GitHub Security Advisories; do not include sensitive details here.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Provide the smallest steps that reproduce the problem.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include relevant operating system and Vite+ or Node.js versions.
+    validations:
+      required: false
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add sanitized logs or other details that help explain the problem.
+    validations:
+      required: false
