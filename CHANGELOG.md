@@ -46,5 +46,6 @@ change at any time and the public API is not considered stable.
   unchanged); the paid/nonworking entries — including a remote server with
   an invalid transport field and a `vp mcp` entry (the `vp` CLI has no `mcp`
   command) — were removed.
+- Fixed a visible fallback-font flash on homepage refresh while keeping text visible during font loading.
 
 ### Security
