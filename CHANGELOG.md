@@ -15,6 +15,9 @@ change at any time and the public API is not considered stable.
 
 - MIT license: added the `LICENSE` file (SPDX MIT text, `Copyright (c) 2026
   Digi4Care`); the project is licensed under the MIT License.
+- Added a responsive shell with mobile Home, Projects, and About navigation
+  and a theme control at the right; the desktop header adapts to larger
+  screens, and the theme panel stays within the viewport.
 
 ### Changed
 

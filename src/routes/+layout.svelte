@@ -11,8 +11,15 @@
   <link rel="icon" href={favicon} />
 </svelte:head>
 
-<header class="flex h-14 items-center justify-end border-b border-border bg-surface px-6">
-  <ThemeController />
+<header class="site-header flex items-center justify-end">
+  <nav class="primary-navigation">
+    <div class="primary-navigation-links">
+      <a href="#home">Home</a>
+      <a href="#projects">Projects</a>
+      <a href="#about">About</a>
+    </div>
+    <ThemeController />
+  </nav>
 </header>
 
 <main class="flex flex-1 flex-col">{@render children()}</main>
