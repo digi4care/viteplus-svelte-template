@@ -102,3 +102,12 @@
 :root[data-theme-mode="dark"] [data-theme-option="dark"] {
   @apply bg-surface text-text shadow-sm;
 }
+[data-theme-icon] {
+  display: none;
+}
+
+:root[data-theme-mode="system"] [data-theme-icon="system"],
+:root[data-theme-mode="light"] [data-theme-icon="light"],
+:root[data-theme-mode="dark"] [data-theme-icon="dark"] {
+  display: inline-block;
+}
