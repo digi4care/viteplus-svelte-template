@@ -38,6 +38,7 @@ export default defineConfig({
     include: ["src/**/*.test.svelte.ts"],
   },
   fmt: {
+    ignorePatterns: [".beads/**"],
     svelte: true,
   },
 });

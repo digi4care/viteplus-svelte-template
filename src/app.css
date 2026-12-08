@@ -3,8 +3,8 @@
 @font-face {
   font-family: "Inter";
   font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
+  font-weight: 300 700;
+  font-display: optional;
   src: url("./lib/assets/fonts/inter-latin-variable.woff2") format("woff2");
 }
 
@@ -12,7 +12,7 @@
   font-family: "Manrope";
   font-style: normal;
   font-weight: 400 700;
-  font-display: swap;
+  font-display: optional;
   src: url("./lib/assets/fonts/manrope-latin-variable.woff2") format("woff2");
 }
 
