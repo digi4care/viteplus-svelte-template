@@ -15,4 +15,11 @@
   <ThemeController />
 </header>
 
-<main>{@render children()}</main>
+<main class="flex flex-1 flex-col">{@render children()}</main>
+<footer class="flex justify-center px-6 py-4">
+  <p class="text-sm text-text-muted">
+    Made by
+    <a href="https://github.com/digi4care/viteplus-svelte-template" class="text-accent">Digi4Care</a
+    >
+  </p>
+</footer>
