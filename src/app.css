@@ -79,6 +79,8 @@
 
 @layer base {
   body {
+    display: flex;
+    flex-direction: column;
     min-height: 100vh;
     background-color: var(--background);
     color: var(--text);

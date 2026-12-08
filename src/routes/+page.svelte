@@ -4,9 +4,7 @@
   import ClickCounter from "#lib/components/ClickCounter.svelte";
 </script>
 
-<div
-  class="flex min-h-[calc(100vh-3.5rem)] flex-col items-center justify-center gap-8 p-8 text-center"
->
+<div class="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center">
   <div class="flex items-center gap-8">
     <img
       src={viteplus}
@@ -37,10 +35,4 @@
     </a>
   </div>
   <ClickCounter />
-
-  <p class="text-sm text-text-muted">
-    Made by
-    <a href="https://github.com/digi4care/viteplus-svelte-template" class="text-accent">Digi4Care</a
-    >
-  </p>
 </div>
