@@ -47,5 +47,6 @@ change at any time and the public API is not considered stable.
   an invalid transport field and a `vp mcp` entry (the `vp` CLI has no `mcp`
   command) — were removed.
 - Fixed a visible fallback-font flash on homepage refresh while keeping text visible during font loading.
+- The saved theme selection is now shown correctly from the start and remains consistent after reload.
 
 ### Security
