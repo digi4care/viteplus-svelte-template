@@ -9,14 +9,18 @@
   aria-labelledby="home-title"
   class="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center"
 >
-  <div class="flex items-center gap-8">
+  <div class="flex items-center gap-8 max-[374px]:gap-4">
     <img
       src={viteplus}
       alt="VitePlus"
-      class="h-32 transition-opacity duration-300 hover:opacity-80"
+      class="h-32 max-[374px]:h-24 transition-opacity duration-300 hover:opacity-80"
     />
     <span class="text-5xl font-light text-text-muted">+</span>
-    <img src={svelte} alt="Svelte" class="h-32 transition-opacity duration-300 hover:opacity-80" />
+    <img
+      src={svelte}
+      alt="Svelte"
+      class="h-32 max-[374px]:h-24 transition-opacity duration-300 hover:opacity-80"
+    />
   </div>
   <h1 id="home-title" class="text-5xl font-bold">VitePlus + SvelteKit</h1>
   <p class="text-xl text-text-muted">Modern, fast and optimized development environment</p>

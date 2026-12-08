@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { ThemeMode } from "#lib/theme";
 
   interface Props {
@@ -10,9 +11,43 @@
   let { theme, options, onchange }: Props = $props();
   let open = $state(false);
   let trigger: HTMLButtonElement | undefined;
+  let panel: HTMLFieldSetElement | undefined;
+  let placement = $state<"above" | "below">("below");
+  let maxPanelHeight = $state<string | undefined>();
 
   function toggle() {
     open = !open;
+    if (open) void updatePanelPlacement();
+  }
+
+  async function updatePanelPlacement() {
+    await tick();
+    if (!open || !trigger || !panel) return;
+
+    const triggerRect = trigger.getBoundingClientRect();
+    const panelStyle = getComputedStyle(panel);
+    const gap = Math.max(
+      Number.parseFloat(panelStyle.marginTop),
+      Number.parseFloat(panelStyle.marginBottom),
+    );
+    const availableAbove = Math.max(0, triggerRect.top - gap);
+    const availableBelow = Math.max(0, window.innerHeight - triggerRect.bottom - gap);
+    const preferred =
+      triggerRect.top + triggerRect.height / 2 > window.innerHeight / 2 ? "above" : "below";
+    const preferredSpace = preferred === "above" ? availableAbove : availableBelow;
+    const nextPlacement =
+      preferredSpace >= panel.scrollHeight
+        ? preferred
+        : availableAbove >= availableBelow
+          ? "above"
+          : "below";
+
+    placement = nextPlacement;
+    maxPanelHeight = `${nextPlacement === "above" ? availableAbove : availableBelow}px`;
+  }
+
+  function handleResize() {
+    if (open) void updatePanelPlacement();
   }
 
   function close(restoreFocus = false) {
@@ -35,6 +70,8 @@
     close(true);
   }
 </script>
+
+<svelte:window onresize={handleResize} />
 
 <div class="relative inline-flex">
   <button
@@ -96,10 +133,12 @@
   </button>
 
   <fieldset
+    bind:this={panel}
     id="theme-options"
     aria-label="Theme mode"
     hidden={!open}
-    class="absolute right-0 top-full z-50 mt-2 flex w-40 flex-col gap-0.5 rounded-xl border border-border bg-background p-1 shadow-lg"
+    style:max-height={maxPanelHeight}
+    class={`absolute right-0 z-50 flex max-h-[calc(100dvh-1rem)] w-40 flex-col gap-0.5 overflow-y-auto rounded-xl border border-border bg-background p-1 shadow-lg ${placement === "above" ? "bottom-full mb-2" : "top-full mt-2"}`}
   >
     <legend class="sr-only">Theme mode</legend>
     {#each options as option (option.value)}
