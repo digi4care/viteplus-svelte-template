@@ -96,3 +96,9 @@
     font-family: var(--font-heading);
   }
 }
+
+:root[data-theme-mode="system"] [data-theme-option="system"],
+:root[data-theme-mode="light"] [data-theme-option="light"],
+:root[data-theme-mode="dark"] [data-theme-option="dark"] {
+  @apply bg-surface text-text shadow-sm;
+}

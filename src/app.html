@@ -14,7 +14,9 @@
         const resolvedTheme = mode === "system" ? (prefersDark ? "dark" : "light") : mode;
         document.documentElement.dataset.theme = resolvedTheme;
         document.documentElement.style.colorScheme = resolvedTheme;
+        document.documentElement.dataset.themeMode = mode;
       } catch {
+        document.documentElement.dataset.themeMode = "system";
         // Let the CSS system preference apply when storage is unavailable.
       }
     </script>
