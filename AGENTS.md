@@ -30,6 +30,7 @@ release history lives in [CHANGELOG.md](./CHANGELOG.md). For project specifics
   repository/VCS/issue-tracker reconnaissance and the `repo-planner` skill for
   turning an outcome plus file/directory scope into a rigorous plan; honor
   both skills' authorization boundaries.
+- **Issue tracking:** This repository uses Rust beads_rust `br` for issue state and `bv --robot-*` for triage; do not use Go `bd`.
 
 ---
 
