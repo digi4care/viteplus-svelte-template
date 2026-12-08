@@ -14,13 +14,14 @@
     { value: "dark", label: "Dark" },
   ];
 
-  let theme = $state<ThemeMode>("system");
+  let theme = $state<ThemeMode | null>(null);
   let systemTheme: MediaQueryList | undefined;
 
   function applyTheme(mode: ThemeMode) {
     const resolved = resolveThemeMode(mode, systemTheme?.matches ?? false);
     document.documentElement.dataset.theme = resolved;
     document.documentElement.style.colorScheme = resolved;
+    document.documentElement.dataset.themeMode = mode;
   }
 
   function chooseTheme(mode: ThemeMode) {
@@ -31,8 +32,9 @@
 
   onMount(() => {
     systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
-    theme = readThemePreference(() => window.localStorage);
-    applyTheme(theme);
+    const mode = readThemePreference(() => window.localStorage);
+    theme = mode;
+    applyTheme(mode);
 
     const syncSystemTheme = () => {
       if (theme === "system") applyTheme("system");
