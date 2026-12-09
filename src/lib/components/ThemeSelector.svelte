@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { ThemeMode } from "#lib/theme";
+  import { calculateThemePanelPlacement } from "./theme-selector-placement";
 
   interface Props {
     theme: ThemeMode | null;
@@ -30,20 +31,15 @@
       Number.parseFloat(panelStyle.marginTop),
       Number.parseFloat(panelStyle.marginBottom),
     );
-    const availableAbove = Math.max(0, triggerRect.top - gap);
-    const availableBelow = Math.max(0, window.innerHeight - triggerRect.bottom - gap);
-    const preferred =
-      triggerRect.top + triggerRect.height / 2 > window.innerHeight / 2 ? "above" : "below";
-    const preferredSpace = preferred === "above" ? availableAbove : availableBelow;
-    const nextPlacement =
-      preferredSpace >= panel.scrollHeight
-        ? preferred
-        : availableAbove >= availableBelow
-          ? "above"
-          : "below";
+    const placementResult = calculateThemePanelPlacement(
+      triggerRect,
+      window.innerHeight,
+      gap,
+      panel.scrollHeight,
+    );
 
-    placement = nextPlacement;
-    maxPanelHeight = `${nextPlacement === "above" ? availableAbove : availableBelow}px`;
+    placement = placementResult.placement;
+    maxPanelHeight = placementResult.maxPanelHeight;
   }
 
   function handleResize() {
