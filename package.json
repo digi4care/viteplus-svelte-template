@@ -29,21 +29,26 @@
     "preview": "vp preview",
     "prepare": "vp config",
     "check": "vp check",
-    "test": "vp test"
+    "test": "vp test",
+    "test:oracle": "vp test --config vitest.oracle.config.ts",
+    "test:oracle:gaps": "oracle-gaps --package . --source src/lib/components/theme-selector-placement.ts --config vitest.oracle.config.ts --env-prefix THEME_PANEL_ORACLE --seed 20261209 --out reports/oracle-gaps/theme-selector-placement-20261209"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/oracles": "0.0.4",
     "@types/node": "^26.6.11",
     "@typescript/native": "catalog:",
+    "fast-check": "4.3.0",
     "npm-check-updates": "^23.1.1",
     "svelte": "^5.60.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "vitest": "5.1.2"
   },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"

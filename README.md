@@ -71,11 +71,40 @@ CSS-first configuration: the `@tailwindcss/vite` plugin plus a single
 in `tsconfig.json`; `lang="ts"` on every script block. TypeScript only — no new
 `.js` sources.
 
-### 🧪 Colocated Vitest tests
+### 🧪 Test layers
 
-Tests live next to the code as `src/**/*.test.svelte.ts`, import
-`test`/`expect` from `vite-plus/test`, and exercise module exports directly —
-no DOM rendering required.
+The default `vp test` suite includes `src/lib/theme.test.svelte.ts`, which
+covers theme-preference helpers, and `src/routes/page.test.svelte.ts`, which
+covers the Svelte-state `sum` export. These tests do not render component DOM.
+They are focused unit tests, not end-to-end coverage.
+
+The default test command is unchanged: `pnpm test` runs the `test` script
+(`vp test`). The theme-panel placement Oracle pilot is separate:
+
+```sh
+pnpm run test:oracle
+pnpm run test:oracle:gaps
+```
+
+The Oracle suite tests the pure-TypeScript theme-panel placement helper's
+numeric behavior. It does not test DOM measurement or rendered Svelte behavior.
+Its approved placement laws are: choose below when the trigger center ≤ the
+viewport midpoint, otherwise choose above; use the preferred side when its
+available space is at least `panelHeight`; otherwise choose the side with more
+room, breaking ties above. `maxPanelHeight` is the available space on the
+chosen side.
+
+The Oracle owner suite passed 80/80 under fixed seed `20261209`. The gap report
+for that seed is recorded in
+[`reports/oracle-gaps/theme-selector-placement-20261209/summary.md`](./reports/oracle-gaps/theme-selector-placement-20261209/summary.md),
+with structured results in the adjacent `results.json`: 10 mutants, 9 killed,
+1 remaining gap, 0 crashed, 0 unowned and 0 TypeScript diagnostics.
+
+The remaining `extra-work` gap is performance-only: changing `===` to `!==`
+left placement unchanged while increasing site evaluations from 480 to 489
+(1.019×). This is not an approved performance law or a placement correctness
+failure. The Oracle covers numeric placement for valid in-viewport inputs.
+Exit code 0 means the gap run completed, not that it found zero gaps.
 
 ### 📄 Prerender + SSR out of the box
 
@@ -147,16 +176,18 @@ pnpm is the pinned package manager (`pnpm@12.27.0`); the
 
 Commands run through `vp`; pnpm equivalents live in `package.json`:
 
-| Command         | What it does                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| `vp dev`        | Start the development server                                                                              |
-| `vp check`      | Format, lint and typecheck (`vp check --fix` to auto-fix — this is what CI and pre-commit run)            |
-| `vp test`       | Run the Vitest suite                                                                                      |
-| `pnpm build`    | `vp check && vp build` — check, then production build to `build/`                                         |
-| `vp preview`    | Preview the production build locally                                                                      |
-| `vp run <name>` | Run a `package.json` script or `vite.config.ts` task (built-in `vp` commands win over same-named scripts) |
-| `vpx <file>`    | Run a one-off TypeScript file — do not add `tsx` or `ts-node`                                             |
-| `vp env doctor` | Diagnose setup/runtime/package-manager problems (include its output when asking for help)                 |
+| Command                     | What it does                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `vp dev`                    | Start the development server                                                                              |
+| `vp check`                  | Format, lint and typecheck (`vp check --fix` to auto-fix — this is what CI and pre-commit run)            |
+| `vp test` / `pnpm test`     | Run the default suite: theme-preference helpers and the Svelte-state `sum` export                         |
+| `pnpm run test:oracle`      | Run the pure-TypeScript theme-panel placement Oracle suite (numeric behavior only)                        |
+| `pnpm run test:oracle:gaps` | Run the fixed-seed Oracle mutation-gap analysis; see the report linked above                              |
+| `pnpm build`                | `vp check && vp build` — check, then production build to `build/`                                         |
+| `vp preview`                | Preview the production build locally                                                                      |
+| `vp run <name>`             | Run a `package.json` script or `vite.config.ts` task (built-in `vp` commands win over same-named scripts) |
+| `vpx <file>`                | Run a one-off TypeScript file — do not add `tsx` or `ts-node`                                             |
+| `vp env doctor`             | Diagnose setup/runtime/package-manager problems (include its output when asking for help)                 |
 
 Happy path for a change: edit → `vp check --fix` → `vp test` → `vp build` —
 the same ordering CI uses (`vp install` → `vp check --fix` → `vp test` →
@@ -270,8 +301,8 @@ files are gitignored; env types come from `vite/client`.
 - **Pre-1.0** — the current version is `0.1.0`; per [SemVer](https://semver.org/),
   pre-1.0 versions indicate initial development and anything may change at any
   time.
-- **Unit tests only** — one representative colocated test, no e2e coverage, no
-  fixtures or mocking utilities.
+- **Focused test coverage** — tests cover theme-preference logic and the
+  Svelte-state `sum` export; there is no end-to-end suite.
 - **Deploy is GitHub Pages-shaped** — the base-path logic and `web.yml` assume
   `https://<user>.github.io/<repo>/` hosting; other targets need adapter and
   base-path changes.

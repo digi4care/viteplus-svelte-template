@@ -1,0 +1,51 @@
+{
+  "reproducibleRoutes": ["fixed seed", "fixed history", "case"],
+  "mutant": null,
+  "select": null,
+  "capture": null,
+  "seed": "20261209",
+  "seedVariable": "THEME_PANEL_ORACLE_SEED",
+  "probeSites": [],
+  "units": {
+    "./src/lib/components/.oracle-gaps-2634311-7-theme-selector-placement.oracle.test.ts": {
+      "file": "./src/lib/components/theme-selector-placement.oracle.test.ts",
+      "mutant": 5,
+      "select": null,
+      "stopOnKill": true,
+      "ignore": [],
+      "idleMs": 500,
+      "callBudget": 100000,
+      "idleHorizonMs": 82400.63909999994
+    },
+    "./src/lib/components/.oracle-gaps-2634311-8-theme-selector-placement.oracle.test.ts": {
+      "file": "./src/lib/components/theme-selector-placement.oracle.test.ts",
+      "mutant": 6,
+      "select": null,
+      "stopOnKill": true,
+      "ignore": [],
+      "idleMs": 500,
+      "callBudget": 100000,
+      "idleHorizonMs": 82400.63909999994
+    },
+    "./src/lib/components/.oracle-gaps-2634311-9-theme-selector-placement.oracle.test.ts": {
+      "file": "./src/lib/components/theme-selector-placement.oracle.test.ts",
+      "mutant": 7,
+      "select": null,
+      "stopOnKill": true,
+      "ignore": [],
+      "idleMs": 500,
+      "callBudget": 100000,
+      "idleHorizonMs": 82400.63909999994
+    },
+    "./src/lib/components/.oracle-gaps-2634311-10-theme-selector-placement.oracle.test.ts": {
+      "file": "./src/lib/components/theme-selector-placement.oracle.test.ts",
+      "mutant": 8,
+      "select": null,
+      "stopOnKill": true,
+      "ignore": [],
+      "idleMs": 500,
+      "callBudget": 100000,
+      "idleHorizonMs": 82400.63909999994
+    }
+  }
+}
