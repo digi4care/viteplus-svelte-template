@@ -12,7 +12,7 @@
 </svelte:head>
 
 <header class="site-header flex items-center justify-end">
-  <nav class="primary-navigation">
+  <nav aria-label="Primary navigation" class="primary-navigation">
     <div class="primary-navigation-links">
       <a href="#home">Home</a>
       <a href="#projects">Projects</a>
