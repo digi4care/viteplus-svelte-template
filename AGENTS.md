@@ -30,6 +30,11 @@ release history lives in [CHANGELOG.md](./CHANGELOG.md). For project specifics
   repository/VCS/issue-tracker reconnaissance and the `repo-planner` skill for
   turning an outcome plus file/directory scope into a rigorous plan; honor
   both skills' authorization boundaries.
+- **Developer decisions:** when a question needs a decision from the developer,
+  use the `planorama` skill if a local desktop browser can be opened; otherwise
+  ask through the normal conversation. Do not start a Planorama grill for
+  factual lookups or trivial clarifications, and honor explicit user
+  preference.
 - **Issue tracking:** This repository uses Rust beads_rust `br` for issue state and `bv --robot-*` for triage; do not use Go `bd`.
 
 ---
