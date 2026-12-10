@@ -8,6 +8,7 @@ import pkg from "./package.json" with { type: "json" };
 const dev = process.env.NODE_ENV === "development";
 
 export default defineConfig({
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   plugins: [
     tailwindcss(),
     sveltekit({

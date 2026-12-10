@@ -4,6 +4,10 @@
   import ClickCounter from "#lib/components/ClickCounter.svelte";
 </script>
 
+<svelte:head>
+  <title>VitePlus + SvelteKit</title>
+</svelte:head>
+
 <section
   id="home"
   aria-labelledby="home-title"

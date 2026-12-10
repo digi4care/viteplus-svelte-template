@@ -131,7 +131,6 @@
   <fieldset
     bind:this={panel}
     id="theme-options"
-    aria-label="Theme mode"
     hidden={!open}
     style:max-height={maxPanelHeight}
     class={`absolute right-0 z-50 flex max-h-[calc(100dvh-1rem)] w-40 flex-col gap-0.5 overflow-y-auto rounded-xl border border-border bg-background p-1 shadow-lg ${placement === "above" ? "bottom-full mb-2" : "top-full mt-2"}`}
