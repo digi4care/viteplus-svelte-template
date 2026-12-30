@@ -1,7 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { sum } from "#lib/sum";
-import HomePage from "./+page.svelte";
-import { render as renderServer } from "svelte/server";
+import { load } from "./+page.server";
 
 test("Multiplier", () => {
   let count = $state(0);
@@ -11,7 +10,13 @@ test("Multiplier", () => {
   expect(summed.value).toEqual(10);
 });
 
-test("home page title is included in server-rendered head", () => {
-  const { head } = renderServer(HomePage);
-  expect(head).toContain("<title>VitePlus + SvelteKit</title>");
+test("Home loads measurable article metrics", () => {
+  const home = load();
+  expect(home.totalWords).toBeGreaterThanOrEqual(0);
+  expect(home.posts.every((post) => Number.isInteger(post.wordCount))).toBe(true);
+  expect(home.draftsInProgress).toBe(home.posts.filter((post) => post.status === "Draft").length);
+  expect(home.readyCount).toBe(home.posts.filter((post) => post.status === "Ready").length);
+  expect(home.posts).toEqual(
+    [...home.posts].sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+  );
 });

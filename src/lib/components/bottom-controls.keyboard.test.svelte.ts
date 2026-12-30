@@ -8,9 +8,10 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.localStorage.clear();
+  window.history.pushState({}, "", "/");
 });
 
-function renderBottomControls() {
+function renderBottomControls(pathname = "/") {
   vi.stubGlobal(
     "matchMedia",
     vi.fn().mockReturnValue({
@@ -20,30 +21,50 @@ function renderBottomControls() {
     }),
   );
   window.localStorage.clear();
-  render(BottomControlsHarness);
+  window.history.pushState({}, "", pathname);
+  render(BottomControlsHarness, { props: { pathname } });
 }
 
-test("bottom navigation links activate with Enter", async () => {
+test("workspace navigation links to real routes and marks the matching section current", () => {
+  renderBottomControls();
+  const navigation = screen.getByRole("navigation", { name: "Workspace" });
+  const brandLink = screen.getByRole("link", { name: "Draftroom" });
+  const homeLink = within(navigation).getByRole("link", { name: "Home" });
+  const postsLink = within(navigation).getByRole("link", { name: "Articles" });
+  const editorLink = within(navigation).getByRole("link", { name: "Editor" });
+
+  expect(brandLink.getAttribute("href")).toBe("/");
+  expect(homeLink.getAttribute("href")).toBe("/");
+  expect(postsLink.getAttribute("href")).toBe("/posts");
+  expect(editorLink.getAttribute("href")).toBe("/posts");
+  expect(homeLink.getAttribute("aria-current")).toBe("page");
+  expect(postsLink.getAttribute("aria-current")).toBeNull();
+  expect(editorLink.getAttribute("aria-current")).toBeNull();
+
+  cleanup();
+  renderBottomControls("/posts/42");
+  expect(screen.getByRole("link", { name: "Editor" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("mobile navigation opens and Escape dismisses the drawer", async () => {
   renderBottomControls();
   const user = userEvent.setup();
-  const navigation = screen.getByRole("navigation", { name: "Primary navigation" });
-  const homeLink = within(navigation).getByRole("link", { name: "Home" });
+  const trigger = screen.getByRole("button", { name: "Open navigation" });
 
-  await user.tab();
-  expect(document.activeElement).toBe(homeLink);
-  await user.keyboard("{Enter}");
+  await user.click(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "Close navigation" })).toBeTruthy();
 
-  expect(window.location.hash).toBe("#home");
+  await user.keyboard("{Escape}");
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Close navigation" })).toBeNull();
 });
 
 test("theme trigger opens with Space, Tab enters its radio group, and Escape restores focus", async () => {
   renderBottomControls();
   const user = userEvent.setup();
   const trigger = screen.getByRole("button", { name: "Choose color theme" });
-  await user.tab();
-  await user.tab();
-  await user.tab();
-  await user.tab();
+  trigger.focus();
   expect(document.activeElement).toBe(trigger);
 
   await user.keyboard(" ");
@@ -63,10 +84,7 @@ test("arrow keys select a theme from the open radio group", async () => {
   renderBottomControls();
   const user = userEvent.setup();
   const trigger = screen.getByRole("button", { name: "Choose color theme" });
-  await user.tab();
-  await user.tab();
-  await user.tab();
-  await user.tab();
+  trigger.focus();
   expect(document.activeElement).toBe(trigger);
 
   await user.keyboard(" ");

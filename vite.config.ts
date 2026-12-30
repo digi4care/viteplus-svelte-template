@@ -2,32 +2,26 @@ import { defineConfig } from "vite-plus";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 
-import adapter from "@sveltejs/adapter-static";
-import pkg from "./package.json" with { type: "json" };
-import { lint } from "./vite-rules/lint";
-import { fmt } from "./vite-rules/fmt";
-import { staged } from "./vite-rules/staged";
-
-const dev = process.env.NODE_ENV === "development";
+import adapter from "@sveltejs/adapter-node";
 
 export default defineConfig({
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   plugins: [
     tailwindcss(),
     sveltekit({
-      // If your environment is not supported, or you settled on a specific environment, switch out the adapter.
       // See https://svelte.dev/docs/kit/adapters for more information about adapters.
-      adapter: adapter({ pages: "build", assets: "build", precompress: true }),
-      // required for hosting on Github Pages. If this is not in your case, just delete below 3 lines.
-      paths: {
-        base: dev ? "" : `/${pkg.name}`,
-      },
+      adapter: adapter(),
       dynamicCompileOptions: ({ filename }) =>
         filename.includes("node_modules") ? undefined : { runes: true },
     }),
   ],
-  staged,
-  lint,
+  staged: {
+    "*": ["vp check --fix", () => "fallow audit --quiet"],
+  },
+  lint: {
+    ignorePatterns: ["**/*.test.svelte.ts", "**/*.spec.svelte.ts"],
+    options: { typeAware: true, typeCheck: true },
+  },
   test: {
     // Vitest v4 compatibility: preserve mock call history.
     // Remove after tests no longer rely on calls from setup or earlier tests.
@@ -36,5 +30,8 @@ export default defineConfig({
     clearMocks: false,
     include: ["src/**/*.test.svelte.ts"],
   },
-  fmt,
+  fmt: {
+    ignorePatterns: [".beads/**"],
+    svelte: true,
+  },
 });

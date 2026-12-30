@@ -10,14 +10,15 @@ const themeOptions: { value: ThemeMode; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-test("bottom controls render named navigation and theme semantics", () => {
-  const layoutMarkup = render(BottomControlsHarness).body;
-  const navigation = layoutMarkup.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/);
-  expect(navigation).not.toBeNull();
-  expect(navigation?.[0]).toMatch(/\baria-label="Primary navigation"/);
-  expect(navigation?.[0]).toMatch(/<a\b[^>]*href="#home"[^>]*>Home<\/a>/);
-  expect(navigation?.[0]).toMatch(/<a\b[^>]*href="#projects"[^>]*>Projects<\/a>/);
-  expect(navigation?.[0]).toMatch(/<a\b[^>]*href="#about"[^>]*>About<\/a>/);
+test("workspace shell renders real navigation and theme semantics", () => {
+  const layoutMarkup = render(BottomControlsHarness, { props: { pathname: "/posts" } }).body;
+  expect(layoutMarkup).toMatch(/<aside\b[^>]*aria-label="Primary navigation"/);
+  expect(layoutMarkup).toMatch(/<nav\b[^>]*aria-label="Workspace"/);
+  expect(layoutMarkup).toMatch(/class="workspace-brand" href="\/">[\s\S]*?Draftroom[\s\S]*?<\/a>/);
+  expect(layoutMarkup).toMatch(/href="\/posts"[\s\S]*?Articles/);
+  expect(layoutMarkup).toMatch(/aria-current="page"/);
+  expect(layoutMarkup).not.toMatch(/href="#/);
+  expect(layoutMarkup).toMatch(/Choose color theme/);
 
   const themeMarkup = render(ThemeSelector, {
     props: { theme: "system", options: themeOptions, onchange: () => {} },

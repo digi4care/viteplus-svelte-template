@@ -1,0 +1,1 @@
+docs/goal-proposals/graph-first-prototype-model.md

@@ -1,7 +1,9 @@
 <script lang="ts">
-  import Layout from "../../routes/+layout.svelte";
+  import WorkspaceShell from "#lib/components/WorkspaceShell.svelte";
+
+  let { pathname = "/posts" }: { pathname?: string } = $props();
 </script>
 
-<Layout params={{}} data={{}}>
+<WorkspaceShell {pathname}>
   <div>Test page content</div>
-</Layout>
+</WorkspaceShell>

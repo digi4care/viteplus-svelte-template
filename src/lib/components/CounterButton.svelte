@@ -4,7 +4,6 @@
     onclick: () => void;
   }
 
-  // eslint-disable-next-line prefer-const -- Svelte 5 $props() uses let so parent prop updates stay reactive
   let { count, onclick }: Props = $props();
 </script>
 

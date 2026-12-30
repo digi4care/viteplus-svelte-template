@@ -1,0 +1,7 @@
+- src/lib/server/ai-settings-validation.ts nullableId silent-exit — null explicitly clears a selected route; non-null values are validated.
+- src/lib/server/ai-settings-validation.ts stringInput default-param — required strings are the common contract; allowEmpty is passed explicitly for optional text fields.
+- src/lib/server/db.ts resolveDataDir optional-chain — environment variables are optional; unset XDG_DATA_HOME deliberately uses the documented per-user data path.
+- src/lib/server/db.ts getPostById nullish-fallback — a missing article is an expected lookup result and callers respond with 404.
+- src/lib/server/acp-discovery.ts modelNames silent-exit, silent-ternary — malformed or unsupported peer-advertised model entries are excluded and leave model selection on the explicit unverified free-text fallback.
+- src/lib/server/acp-discovery.ts discoverRoute silent-skip — unrelated ACP notifications and malformed stdout lines are ignored while the request waits for its matching response or times out as unverified.
+- src/routes/posts/[postId=integer]/proposal/accept/+server.test.svelte.ts createPostWithText unguarded-env — test setup assigns a fresh temporary database directory before calling the database API.

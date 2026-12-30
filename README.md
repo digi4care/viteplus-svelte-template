@@ -116,6 +116,34 @@ Exit code 0 means the gap run completed, not that it found zero gaps.
 adapter fully prerenders the app and writes the static output to `build/`
 with precompressed assets, ready for the GitHub Pages workflow.
 
+### 🤖 AI rewrite proposals
+
+The post editor can request a text-only AI rewrite proposal for the blocks
+you select. Every paragraph and heading block has a selection control, with
+**Select all** / **Select none** shortcuts; type an instruction and choose
+**Rewrite selected blocks**. Generation requires a saved document and only
+one proposal can be active at a time — review or reject the current proposal
+before generating another.
+
+A proposal is inert and labelled as not applied: for each selected block it
+shows the current and proposed text side by side, and nothing in the
+document changes until you explicitly choose **Accept**. Accepting applies
+only the proposed blocks through an endpoint that re-validates the document
+version and the target blocks, so a conflicting change is rejected instead
+of silently applied; **Reject** discards the proposal without touching the
+document. If the document changes after a proposal was generated, the
+proposal is marked stale and cannot be accepted — reject it and generate a
+new one.
+
+On the server, the current document is loaded as context and generation runs
+through a tool-free ACP writer subprocess over JSON-RPC on stdio. The current
+implementation uses the locally installed `omp` CLI as its configured peer,
+with an `acp` subcommand and a 120-second timeout; this is an implementation
+example, not a product-level backend requirement. ACP clients are intended to
+be generic and replaceable; see [`docs/acp-clients-design.md`](./docs/acp-clients-design.md).
+Unexpected writer failures surface as a generic error message rather than raw
+process diagnostics.
+
 ---
 
 ## 🧠 Architecture
