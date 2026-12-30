@@ -1,5 +1,51 @@
 # Repository Guidelines
 
+## AI Task Workflow (Branch and Beads Rules)
+
+1. **Keep AI development off `main`:** `main` is read-only for AI development.
+   Do not edit project files, run write-mode fixers/formatters, or commit on
+   `main`. All development, checks, fixes, and review happen on the task
+   branch (in the main checkout on that branch or a dedicated task worktree).
+2. **Create or identify one Bead per task first:** Find an existing open Bead
+   or create one with `br create ... --json`. A Bead is tracker state in
+   `.beads/`, not a Git branch and not something created inside a branch. Do
+   not claim it yet; branch first.
+3. **Create the task branch immediately after the Bead, before claim or
+   edits:** From the current checkout, create and switch to the task branch
+   named with the Bead ID (`git switch -c <bead-id>-<short-slug>`) immediately
+   after Bead identification/creation, before claiming the Bead or making any
+   file edits. If `br create` dirtied `.beads/issues.jsonl` on the current
+   checkout, the in-place branch switch carries that tracked Bead update onto
+   the task branch. Never leave AI development changes on `main`.
+4. **Claim the Bead on the task branch, then develop and verify there:** Once
+   on the task branch, claim the Bead atomically with
+   `br update <id> --claim --actor "$ACTOR" --json`, then develop and verify on
+   that task branch.
+5. **Carry all unstaged files to the intended branch without losing them:**
+   When moving an already-dirty checkout (for example, from `main` to the
+   intended update branch), create/switch the branch in place so every
+   existing unstaged and untracked file carries onto that branch unchanged,
+   then confirm with `git status --short`. Never discard, clean, overwrite, or
+   drop unstaged/untracked work. If a separate worktree is used instead,
+   explicitly transfer and verify all intended unstaged changes in it — a new
+   worktree does not inherit them automatically. If Git refuses the switch
+   because local changes would be overwritten, stop and preserve the changes
+   safely rather than forcing.
+6. **Isolate independent tasks:** Independent Beads use separate branches and,
+   when run concurrently, separate worktrees, so dirty files from one task
+   never leak into another. Unrelated tasks (for example, this `AGENTS.md`
+   workflow update and a package-update task) stay on their own separate task
+   branches/worktrees.
+7. **Verify and review before any authorized commit, PR, or merge:** Run the
+   required checks (`vp check`, `vp test`, `vp build`, plus task-specific
+   checks) and complete code review and required fixes on the task branch.
+   Merge to `main` only after required checks, QA, and independent review pass
+   with no unresolved findings. Staging, committing, pushing, opening PRs, and
+   merging remain governed by the repository's explicit-authorization rules
+   below and in the Git Policy (no commits unless the task explicitly asks);
+   Bead creation, claims, or closure never grant Git authorization. Stage only
+   named task-owned paths selectively, never blanket-staging unrelated files.
+
 Assistant-specific rules for this repository. Human-facing documentation
 (overview, setup, architecture, features) lives in [README.md](./README.md);
 release history lives in [CHANGELOG.md](./CHANGELOG.md). For project specifics
