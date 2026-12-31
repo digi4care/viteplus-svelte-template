@@ -5,13 +5,17 @@ catalog:
   "@typescript/native": npm:typescript@^7.0.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vite-plus: 1.9.0
-peerDependencyRules:
-  allowAny:
-    - vite
-  allowedVersions:
-    vite: "*"
 minimumReleaseAgeExclude:
   - "@tanstack/oracles@0.0.4"
 permissions:
   "@tanstack/oracles":
-    skills: false
+    skills:
+      [
+        oracles-design,
+        oracles-evaluate-review,
+        oracles-explain,
+        oracles-explore,
+        oracles-review,
+        oracles-setup,
+        oracles-visualize,
+      ]
