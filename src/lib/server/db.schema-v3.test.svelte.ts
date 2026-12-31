@@ -14,7 +14,7 @@ import {
   updatePostMetadata,
 } from "#lib/server/db";
 
-test("v2 single-paragraph document upgrades to v3 preserving text, block id, row version and updated_at", () => {
+test("v2 single-paragraph document upgrades to v5 preserving text, block id, row version and updated_at", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "qa-v2upgrade-"));
   const dataDir = path.join(root, "blog-data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -39,11 +39,11 @@ test("v2 single-paragraph document upgrades to v3 preserving text, block id, row
 
   const migrated = getPostDocument(postId);
   expect(migrated).not.toBeNull();
-  expect(migrated!.document.version).toBe(4);
+  expect(migrated!.document.version).toBe(5);
   expect(Array.isArray(migrated!.document.blocks)).toBe(true);
   expect(migrated!.document.blocks).toHaveLength(1);
   expect(migrated!.document.blocks[0].type).toBe("paragraph");
-  expect(migrated!.document.blocks[0].text).toBe("v2 paragraph text");
+  expect(migrated!.document.blocks[0]).toMatchObject({ segments: [{ text: "v2 paragraph text" }] });
   expect(migrated!.document.blocks[0].id).toBe("block-id-preserved");
 
   const after = new DatabaseSync(dbPath);
@@ -53,9 +53,9 @@ test("v2 single-paragraph document upgrades to v3 preserving text, block id, row
   after.close();
   expect(row.version).toBe(beforeRow.version);
   expect(row.updated_at).toBe(beforeRow.updated_at);
-  expect(JSON.parse(row.document_json).version).toBe(4);
+  expect(JSON.parse(row.document_json).version).toBe(5);
   expect(JSON.parse(row.document_json).blocks[0].id).toBe("block-id-preserved");
-  expect(JSON.parse(row.document_json).blocks[0].text).toBe("v2 paragraph text");
+  expect(JSON.parse(row.document_json).blocks[0].segments).toEqual([{ text: "v2 paragraph text" }]);
 
   const article = getPostById(postId);
   expect(article?.status).toBe("Draft");

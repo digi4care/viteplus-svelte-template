@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { openBlockEditor } from "./editor-helpers";
 
 // Seeds a draft through the app's own form action and document API so the
 // dashboard row under test is a real persisted post.
@@ -16,25 +17,45 @@ async function setBlockText(
   postId: number,
   text: string,
 ): Promise<void> {
-  // A fresh draft's document row starts at version 3 with one empty paragraph block.
+  // A fresh draft's document row starts at version 4 with one empty paragraph block.
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
-      document: { version: 3, blocks: [{ type: "paragraph", id: "seed-block-1", text }] },
+      version: 5,
+      document: {
+        version: 5,
+        blocks: [{ type: "paragraph", id: "seed-block-1", segments: [{ text }] }],
+      },
     },
     headers: { "content-type": "application/json" },
   });
   expect(saveResponse.status()).toBe(200);
 }
 
-test("posts dashboard empty state offers a New draft action", async ({ page }) => {
+// The suite shares one database, so earlier tests leave drafts behind.
+// Delete every persisted post through the app's own bulk action so the
+// empty state can be observed.
+async function clearAllPosts(request: APIRequestContext): Promise<void> {
+  // The dashboard paginates (5 rows per page), so repeat until no ids remain.
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const html = await (await request.get("/posts")).text();
+    const ids = [
+      ...new Set([...html.matchAll(/href="\/posts\/([1-9][0-9]*)"/g)].map((m) => Number(m[1]))),
+    ];
+    if (ids.length === 0) return;
+    const response = await request.post("/posts/actions", {
+      data: { action: "delete", ids },
+    });
+    expect(response.status()).toBe(200);
+  }
+  throw new Error("clearAllPosts did not empty the dashboard");
+}
+
+test("posts dashboard empty state offers a New article action", async ({ page, request }) => {
+  await clearAllPosts(request);
   await page.goto("/posts");
 
-  const emptyMessage = page.getByText(/Your drafts will appear here/i);
-  await expect(emptyMessage).toBeVisible();
-
-  const emptyState = emptyMessage.locator("xpath=..");
-  const newDraft = emptyState.getByRole("link", { name: "New draft" });
+  await expect(page.getByText(/nothing here yet/i)).toBeVisible();
+  const newDraft = page.getByRole("link", { name: "Create your first draft" });
   await expect(newDraft).toBeVisible();
   await expect(newDraft).toHaveAttribute("href", /\/posts\/new/);
 });
@@ -58,21 +79,21 @@ test("existing draft can be reopened from the dashboard by clicking its title", 
 
   await expect(page).toHaveURL(new RegExp(`/posts/${postId}/?$`));
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: /block 1 content/i })).toHaveValue(blockText, {
+  await expect(await openBlockEditor(page, 1)).toHaveValue(blockText, {
     timeout: 10_000,
   });
 });
 
-test("global navigation links to Posts with an active state and no dead template anchors", async ({
+test("global navigation links to Articles with an active state and no dead template anchors", async ({
   page,
 }) => {
   await page.goto("/posts");
 
   const nav = page.getByRole("navigation").first();
-  const postsLink = nav.getByRole("link", { name: "Posts", exact: true });
-  await expect(postsLink).toBeVisible();
-  await expect(postsLink).toHaveAttribute("href", /\/posts\/?$/);
-  await expect(postsLink).toHaveAttribute("aria-current", "page");
+  const articlesLink = nav.getByRole("link", { name: "Articles", exact: true });
+  await expect(articlesLink).toBeVisible();
+  await expect(articlesLink).toHaveAttribute("href", /\/posts\/?$/);
+  await expect(articlesLink).toHaveAttribute("aria-current", "page");
 
   // Dead template fragment anchors are gone from the navigation.
   for (const link of await nav.getByRole("link").all()) {
@@ -80,19 +101,26 @@ test("global navigation links to Posts with an active state and no dead template
   }
 
   // The app name/brand still links back to the app home.
-  await expect(nav.locator('a[href="/"]').first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Draftroom" })).toBeVisible();
 });
 
-test("Posts navigation stays live and active on the editor", async ({ page, request }) => {
+test("Articles navigation stays live on the editor and Editor is marked active", async ({
+  page,
+  request,
+}) => {
   const postId = await createDraft(request, `Nav editor draft ${Date.now()}`);
 
   await page.goto(`/posts/${postId}`);
 
   const nav = page.getByRole("navigation").first();
-  const postsLink = nav.getByRole("link", { name: "Posts", exact: true });
-  await expect(postsLink).toBeVisible();
-  await expect(postsLink).toHaveAttribute("href", /\/posts\/?$/);
-  await expect(postsLink).toHaveAttribute("aria-current", "page");
+  const articlesLink = nav.getByRole("link", { name: "Articles", exact: true });
+  await expect(articlesLink).toBeVisible();
+  await expect(articlesLink).toHaveAttribute("href", /\/posts\/?$/);
+  await expect(articlesLink).not.toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Editor", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   for (const link of await nav.getByRole("link").all()) {
     await expect(link).not.toHaveAttribute("href", /^#/);
   }

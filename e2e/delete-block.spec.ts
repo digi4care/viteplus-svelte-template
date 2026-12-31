@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { openBlockEditor } from "./editor-helpers";
 
 test("delete block flow shows confirmation for non-empty blocks and deletes empty blocks immediately", async ({
   page,
 }) => {
   await page.goto("/posts");
-  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("link", { name: "New article" }).click();
 
   await expect(page).toHaveURL(/\/posts\/new\/?$/);
 
@@ -18,9 +19,7 @@ test("delete block flow shows confirmation for non-empty blocks and deletes empt
   expect(postId).toBeGreaterThan(0);
 
   const paragraphText = `Paragraph text ${Date.now()}`;
-  const paragraph = page.getByRole("textbox", { name: /block 1 content/i });
-
-  await expect(paragraph).toBeVisible({ timeout: 10_000 });
+  const paragraph = await openBlockEditor(page, 1);
   await page.waitForLoadState("networkidle");
 
   const saveResponsePromise = page.waitForResponse(
@@ -35,11 +34,13 @@ test("delete block flow shows confirmation for non-empty blocks and deletes empt
   const saveResponse = await saveResponsePromise;
   const saveBody = (await saveResponse.json()) as {
     version: number;
-    document: { blocks: Array<{ text?: unknown }> };
+    document: {
+      blocks: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
+    };
   };
-  expect(saveBody.document.blocks[0]?.text).toBe(paragraphText);
+  expect(saveBody.document.blocks[0]?.segments?.[0]?.text).toBe(paragraphText);
 
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   const actionsButton = page.getByRole("button", { name: /block 1 actions/i });
   const deleteBlockControl = page

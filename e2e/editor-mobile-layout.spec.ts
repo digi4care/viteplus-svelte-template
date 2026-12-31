@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
+import { openBlockEditor, waitForEditorHydrated } from "./editor-helpers";
 
 // Mobile layout review: verifies source order and accessible names, not CSS
 // classes or colors — visual styling remains for browser review.
@@ -15,13 +16,13 @@ async function seedDraft(
   const postId = Number(body.location?.match(/\/posts\/([1-9][0-9]*)/)?.[1]);
   expect(postId).toBeGreaterThan(0);
 
-  // A fresh draft's document row starts at version 3 with one empty paragraph block.
+  // A fresh draft's document row starts at version 4 with one empty paragraph block.
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
+      version: 5,
       document: {
-        version: 3,
-        blocks: [{ type: "paragraph", id: "seed-block-1", text: blockText }],
+        version: 5,
+        blocks: [{ type: "paragraph", id: "seed-block-1", segments: [{ text: blockText }] }],
       },
     },
     headers: { "content-type": "application/json" },
@@ -46,6 +47,15 @@ async function isVisuallyRendered(locator: Locator): Promise<boolean> {
   });
 }
 
+// The AI rewrite controls live in the Inspector's Block tab, a drawer at
+// narrow widths; open it before interacting with them.
+async function openProposalPanel(page: import("@playwright/test").Page) {
+  // Wait for hydration before clicking: SSR renders the toolbar first.
+  await waitForEditorHydrated(page);
+  await page.getByRole("button", { name: "Inspector", exact: true }).click();
+  await page.getByRole("tab", { name: "Block" }).click();
+}
+
 test("at 390px document blocks render before the AI rewrite controls", async ({
   page,
   request,
@@ -58,7 +68,8 @@ test("at 390px document blocks render before the AI rewrite controls", async ({
 
   await page.goto(`/posts/${postId}`);
 
-  const blockEditor = page.getByRole("textbox", { name: /block 1 content/i });
+  const blockEditor = page.getByRole("button", { name: /^Edit block 1 content$/i });
+  await openProposalPanel(page);
   const rewriteControls = page.getByRole("button", { name: /rewrite/i });
 
   await expect(blockEditor).toBeVisible({ timeout: 10_000 });
@@ -85,7 +96,7 @@ test("block controls keep accessible names while Block N labels are not visually
 
   await page.goto(`/posts/${postId}`);
 
-  const content = page.getByRole("textbox", { name: /block 1 content/i });
+  const content = await openBlockEditor(page, 1);
   const typeSelect = page.getByRole("combobox", { name: /block 1 type/i });
 
   await expect(content).toBeVisible({ timeout: 10_000 });
@@ -108,7 +119,7 @@ test("block textareas start from a 2-3 row minimum", async ({ page, request }) =
 
   await page.goto(`/posts/${postId}`);
 
-  const content = page.getByRole("textbox", { name: /block 1 content/i });
+  const content = await openBlockEditor(page, 1);
   await expect(content).toBeVisible({ timeout: 10_000 });
   await expect(content).toHaveAttribute("rows", /^[23]$/);
 });
@@ -150,6 +161,7 @@ test("proposal review keeps Accept and Reject at the top, reachable at 390px", a
 
   await page.goto(`/posts/${postId}`);
 
+  await openProposalPanel(page);
   await page.getByRole("button", { name: /select all/i }).click();
   await page.getByRole("textbox", { name: /^instruction$/i }).fill("Tighten the wording");
   await page.getByRole("button", { name: /rewrite/i }).click();
@@ -159,7 +171,9 @@ test("proposal review keeps Accept and Reject at the top, reachable at 390px", a
   await expect(accept).toBeVisible({ timeout: 10_000 });
   await expect(reject).toBeVisible();
 
-  const before = page.getByText(beforeText, { exact: true });
+  const before = page
+    .getByRole("region", { name: "AI proposal" })
+    .getByText(beforeText, { exact: true });
   await expect(before).toBeVisible();
   const beforeHandle = await before.elementHandle();
 

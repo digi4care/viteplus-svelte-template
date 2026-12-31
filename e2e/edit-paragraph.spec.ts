@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openBlockEditor } from "./editor-helpers";
 
 function readParagraphBlockId(postId: number): unknown {
   const dataDir = process.env.BLOG_DATA_DIR!;
@@ -17,7 +18,7 @@ function readParagraphBlockId(postId: number): unknown {
 
 test("editing the initial paragraph autosaves and persists after reload", async ({ page }) => {
   await page.goto("/posts");
-  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("link", { name: "New article" }).click();
 
   await expect(page).toHaveURL(/\/posts\/new\/?$/);
 
@@ -32,9 +33,7 @@ test("editing the initial paragraph autosaves and persists after reload", async 
   expect(initialBlockId).toBeTruthy();
 
   const paragraphText = `Paragraph text ${Date.now()}`;
-  const paragraph = page.getByRole("textbox", { name: /block 1 content/i });
-
-  await expect(paragraph).toBeVisible({ timeout: 10_000 });
+  const paragraph = await openBlockEditor(page, 1);
 
   await page.waitForLoadState("networkidle");
 
@@ -50,18 +49,21 @@ test("editing the initial paragraph autosaves and persists after reload", async 
   const response = await responsePromise;
   const body = (await response.json()) as {
     version: number;
-    document: { version: number; blocks: Array<{ id?: unknown; type?: unknown; text?: unknown }> };
+    document: {
+      version: number;
+      blocks: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
+    };
   };
   expect(typeof body.version).toBe("number");
   expect(Number.isInteger(body.version)).toBe(true);
   expect(body.version).toBeGreaterThan(0);
-  expect(body.document.blocks[0]?.text).toBe(paragraphText);
+  expect(body.document.blocks[0]?.segments?.[0]?.text).toBe(paragraphText);
 
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   await page.reload();
 
-  await expect(page.getByRole("textbox", { name: /block 1 content/i })).toHaveValue(paragraphText, {
+  await expect(await openBlockEditor(page, 1)).toHaveValue(paragraphText, {
     timeout: 10_000,
   });
 

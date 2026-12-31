@@ -20,8 +20,8 @@ test("per-block note API creates, reads, updates, and deletes the article note",
   expect(current).not.toBeNull();
   if (!current) throw new Error("Note API document was not created");
   const savedDocument = savePostDocument(postId, current.version, {
-    version: 4,
-    blocks: [{ type: "paragraph", id: "note-target", text: "Anchor quote" }],
+    version: 5,
+    blocks: [{ type: "paragraph", id: "note-target", segments: [{ text: "Anchor quote" }] }],
   });
   expect(savedDocument).not.toBeNull();
 

@@ -14,6 +14,8 @@ export type ProposalWriterBlock = {
     | "ordered-list"
     | "task-list"
     | "code"
+    | "table"
+    | "image"
     | "divider";
   text: string;
 };
@@ -23,9 +25,10 @@ export type ProposalWriterInput = {
   instruction: string;
   selectedBlocks: ProposalWriterBlock[];
   document: {
-    version: 4;
+    version: 5;
     blocks: ProposalWriterBlock[];
   };
+  guidance?: { tone: string; guidelines: string };
 };
 
 export type ProposalWriterChange = {
@@ -156,8 +159,15 @@ function parseWriterResult(value: unknown): ProposalWriterResult {
   return { changes };
 }
 
-function buildPrompt(input: ProposalWriterInput): string {
+export function buildProposalPrompt(input: ProposalWriterInput): string {
   const selectedIds = input.selectedBlocks.map((block) => block.id);
+  const guidanceLines: string[] = [];
+  if (input.guidance?.tone) {
+    guidanceLines.push(`Tone (steering only, not a hard requirement): ${input.guidance.tone}`);
+  }
+  if (input.guidance?.guidelines) {
+    guidanceLines.push(`Writing guidelines: ${input.guidance.guidelines}`);
+  }
   return [
     "You are rewriting selected blocks in a blog post. Return JSON only.",
     "",
@@ -169,6 +179,7 @@ function buildPrompt(input: ProposalWriterInput): string {
     '{"changes":[{"blockId":"<selected-block-id>","text":"<proposed text>"}]}',
     "- Include one change for every selected block ID.",
     "- Do not include markdown fences or commentary.",
+    ...(guidanceLines.length > 0 ? ["", "Guidance:", ...guidanceLines] : []),
     "",
     "Instruction:",
     input.instruction,
@@ -188,6 +199,7 @@ export type AcpProposalWriterOptions = {
   command?: string;
   args?: string[];
   timeoutMs?: number;
+  env?: Record<string, string>;
 };
 
 const DEFAULT_OMP_ARGS = [
@@ -205,6 +217,7 @@ export class AcpProposalWriter implements ProposalWriter {
   readonly #args: string[];
   readonly #timeoutMs: number;
   readonly #useDefaultOmpConfig: boolean;
+  readonly #env: Record<string, string>;
 
   constructor(options?: AcpProposalWriterOptions) {
     this.#command = options?.command ?? "omp";
@@ -214,6 +227,7 @@ export class AcpProposalWriter implements ProposalWriter {
         : DEFAULT_OMP_ARGS;
     this.#timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#useDefaultOmpConfig = options?.command === undefined && options?.args === undefined;
+    this.#env = options?.env ?? {};
   }
 
   async generateProposal(input: ProposalWriterInput): Promise<ProposalWriterResult> {
@@ -228,7 +242,7 @@ export class AcpProposalWriter implements ProposalWriter {
     const defaultArgs = configPath ? ["--config", configPath, ...DEFAULT_OMP_ARGS] : this.#args;
     const child = spawn(this.#command, defaultArgs, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
+      env: { ...process.env, ...this.#env },
     });
 
     const pending = new Map<JsonRpcId, PendingRequest>();
@@ -391,7 +405,7 @@ export class AcpProposalWriter implements ProposalWriter {
         const promptResult = asRecord(
           await sendRequest("session/prompt", {
             sessionId,
-            prompt: [{ type: "text", text: buildPrompt(input) }],
+            prompt: [{ type: "text", text: buildProposalPrompt(input) }],
           }),
         );
 

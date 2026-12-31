@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openBlockEditor } from "./editor-helpers";
 
 function readDocument(postId: number): unknown {
   const dataDir = process.env.BLOG_DATA_DIR!;
@@ -16,7 +17,7 @@ function readDocument(postId: number): unknown {
 
 test("adding a heading block autosaves and persists after reload", async ({ page }) => {
   await page.goto("/posts");
-  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("link", { name: "New article" }).click();
 
   await expect(page).toHaveURL(/\/posts\/new\/?$/);
 
@@ -42,8 +43,7 @@ test("adding a heading block autosaves and persists after reload", async ({ page
   await typeSelect.selectOption("heading");
 
   const headingText = `Heading text ${Date.now()}`;
-  const content = page.getByRole("textbox", { name: /block 2 content/i });
-  await expect(content).toBeVisible({ timeout: 10_000 });
+  const content = await openBlockEditor(page, 2);
 
   const responsePromise = page.waitForResponse(
     (response) =>
@@ -59,7 +59,9 @@ test("adding a heading block autosaves and persists after reload", async ({ page
 
   await page.reload();
 
-  await expect(page.getByRole("heading", { name: headingText })).toBeVisible({ timeout: 10_000 });
+  await expect(await openBlockEditor(page, 2)).toHaveValue(headingText, {
+    timeout: 10_000,
+  });
 
   const reloadedDocument = readDocument(postId) as {
     blocks?: Array<{ id?: unknown; type?: unknown; text?: unknown; content?: unknown }>;
@@ -73,7 +75,7 @@ test("adding a heading block autosaves and persists after reload", async ({ page
   const headingBlockId = headingBlock?.id;
   expect(headingBlockId).toBeTruthy();
 
-  const persistedHeadingText =
-    (headingBlock as { text?: unknown })?.text ?? (headingBlock as { content?: unknown })?.content;
+  const persistedHeadingText = (headingBlock as { segments?: Array<{ text?: unknown }> })
+    ?.segments?.[0]?.text;
   expect(persistedHeadingText).toBe(headingText);
 });

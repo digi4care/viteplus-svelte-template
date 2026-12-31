@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { createDraft, getPostDocument } from "#lib/server/db";
 
-test("legacy v1 document migrates to v2 preserving text and row metadata", () => {
+test("legacy v1 document migrates to v5 preserving text and row metadata", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "qa-legacy-"));
   const dataDir = path.join(root, "blog-data");
   fs.mkdirSync(dataDir, { recursive: true });
@@ -31,9 +31,12 @@ test("legacy v1 document migrates to v2 preserving text and row metadata", () =>
 
   const migrated = getPostDocument(postId);
   expect(migrated).not.toBeNull();
-  expect(migrated!.document.version).toBe(4);
+  expect(migrated!.document.version).toBe(5);
   expect(migrated!.document.blocks[0].type).toBe("paragraph");
-  expect(migrated!.document.blocks[0].text).toBe("legacy paragraph text");
+  expect(migrated!.document.blocks[0]).toMatchObject({
+    type: "paragraph",
+    segments: [{ text: "legacy paragraph text" }],
+  });
   const migratedId = migrated!.document.blocks[0].id;
   expect(typeof migratedId).toBe("string");
   expect((migratedId as string).length).toBeGreaterThan(0);
@@ -49,7 +52,9 @@ test("legacy v1 document migrates to v2 preserving text and row metadata", () =>
   const second = getPostDocument(postId);
   expect(second).not.toBeNull();
   expect(second!.document.blocks[0].id).toBe(migratedId);
-  expect(second!.document.blocks[0].text).toBe("legacy paragraph text");
+  expect(second!.document.blocks[0]).toMatchObject({
+    segments: [{ text: "legacy paragraph text" }],
+  });
 
   const afterSecond = new DatabaseSync(dbPath);
   const secondRow = afterSecond

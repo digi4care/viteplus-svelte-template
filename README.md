@@ -144,6 +144,16 @@ be generic and replaceable; see [`docs/acp-clients-design.md`](./docs/acp-client
 Unexpected writer failures surface as a generic error message rather than raw
 process diagnostics.
 
+### 🚧 Product boundaries
+
+Draftroom is a local-first writing tool. Publishing, multi-user sharing,
+cloud sync and version history are permanent non-goals: drafts stay on this
+device, proposals are inert until accepted, and the document version counter
+exists only to detect conflicting edits — it is not a user-facing history.
+Removing a client or route asks for confirmation and discloses which
+articles fall back to the global default, and at least one effectively
+active route (on an active client) must always remain.
+
 ---
 
 ## 🧠 Architecture

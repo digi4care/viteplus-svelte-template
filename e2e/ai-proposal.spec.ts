@@ -1,13 +1,17 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openBlockEditor, waitForEditorHydrated } from "./editor-helpers";
+
+// Inline Inspector (no drawer) at 1440px so canvas controls stay unobstructed.
+test.use({ viewport: { width: 1440, height: 1000 } });
 
 function readDocument(postId: number):
   | {
       version?: number;
       document?: {
         version?: number;
-        blocks?: Array<{ id?: unknown; type?: unknown; text?: unknown }>;
+        blocks?: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
       };
     }
   | undefined {
@@ -21,7 +25,7 @@ function readDocument(postId: number):
   if (!row) return undefined;
   const parsed = JSON.parse(row.document_json) as {
     version?: number;
-    blocks?: Array<{ id?: unknown; type?: unknown; text?: unknown }>;
+    blocks?: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
   };
   return { version: row.version, document: parsed };
 }
@@ -49,12 +53,12 @@ test("AI proposal generate/accept applies only selected text", async ({ page, re
 
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
+      version: 5,
       document: {
-        version: 3,
+        version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, text: beforePara },
-          { type: "heading", id: headingId, text: headingText },
+          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
+          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
         ],
       },
     },
@@ -83,7 +87,11 @@ test("AI proposal generate/accept applies only selected text", async ({ page, re
   });
 
   await page.goto(`/posts/${postId}`);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+  // Wait for hydration before clicking: SSR renders the toolbar first.
+  await waitForEditorHydrated(page);
+  // Rewrite controls live in the Inspector Block tab.
+  await page.getByRole("tab", { name: "Block" }).click();
 
   const rewriteButton = page.getByRole("button", { name: /Rewrite selected blocks/i });
   await expect(rewriteButton).toBeDisabled();
@@ -114,19 +122,19 @@ test("AI proposal generate/accept applies only selected text", async ({ page, re
   await page.getByRole("button", { name: /Accept/i }).click();
 
   await page.reload();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByRole("textbox", { name: /block 1 content/i })).toHaveValue(proposedPara, {
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+  await expect(await openBlockEditor(page, 1)).toHaveValue(proposedPara, {
     timeout: 10_000,
   });
-  await expect(page.getByRole("textbox", { name: /block 2 content/i })).toHaveValue(headingText);
+  await expect(await openBlockEditor(page, 2)).toHaveValue(headingText);
 
   const afterDoc = readDocument(postId);
   expect(afterDoc?.version).toBe(basedOnVersion + 1);
   const blocks = afterDoc?.document?.blocks ?? [];
   expect(blocks.map((b) => b.id)).toEqual([paraId, headingId]);
   expect(blocks.map((b) => b.type)).toEqual(["paragraph", "heading"]);
-  expect(blocks[0]?.text).toBe(proposedPara);
-  expect(blocks[1]?.text).toBe(headingText);
+  expect(blocks[0]?.segments?.[0]?.text).toBe(proposedPara);
+  expect(blocks[1]?.segments?.[0]?.text).toBe(headingText);
 });
 
 test("AI proposal reject leaves document unchanged", async ({ page, request }) => {
@@ -141,12 +149,12 @@ test("AI proposal reject leaves document unchanged", async ({ page, request }) =
 
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
+      version: 5,
       document: {
-        version: 3,
+        version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, text: beforePara },
-          { type: "heading", id: headingId, text: headingText },
+          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
+          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
         ],
       },
     },
@@ -172,7 +180,7 @@ test("AI proposal reject leaves document unchanged", async ({ page, request }) =
   });
 
   await page.goto(`/posts/${postId}`);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("checkbox", { name: /Select block 1 for AI rewrite/i }).check();
   await page.getByRole("textbox", { name: /instruction/i }).fill("Make it concise");

@@ -9,9 +9,9 @@ import {
 } from "./review-scope";
 
 const blocks: PostBlock[] = [
-  { type: "paragraph", id: "p1", text: "First paragraph" },
-  { type: "paragraph", id: "p2", text: "  \n " },
-  { type: "list", id: "l1", items: ["", "List content"] },
+  { type: "paragraph", id: "p1", segments: [{ text: "First paragraph" }] },
+  { type: "paragraph", id: "p2", segments: [{ text: "  \n " }] },
+  { type: "list", id: "l1", items: [[], [{ text: "List content" }]] },
 ];
 
 test("review scope lists only selected document blocks in document order", () => {

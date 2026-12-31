@@ -1,4 +1,9 @@
 import { getPostDocument, postBlockText, type PostBlock, type PostDocument } from "#lib/server/db";
+import {
+  isValidPassageRange,
+  passageText,
+  type PassageRange,
+} from "#lib/components/editor/passage-scope";
 import type { ProposalWriter, ProposalWriterBlock } from "./proposal-writer";
 
 export type ProposalChange = {
@@ -14,13 +19,21 @@ export type ProposalResult = {
   instruction: string;
   selectedBlockIds: string[];
   changes: ProposalChange[];
+  scope?: PassageRange[];
+};
+
+export type ProposalGuidance = {
+  tone: string;
+  guidelines: string;
 };
 
 export type GenerateProposalInput = {
   postId: number;
   version: number;
   instruction: string;
-  selectedBlockIds: string[];
+  selectedBlockIds?: string[];
+  scope?: PassageRange[];
+  guidance?: ProposalGuidance;
 };
 
 export class ProposalServiceError extends Error {
@@ -74,6 +87,49 @@ function normalizeSelectedBlockIds(value: unknown): string[] {
   return ids;
 }
 
+function normalizeScope(value: unknown): PassageRange[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ProposalServiceError(400, "Invalid scope");
+  }
+  const ranges: PassageRange[] = [];
+  const seen = new Set<string>();
+  for (const rawRange of value) {
+    if (typeof rawRange !== "object" || rawRange === null || Array.isArray(rawRange)) {
+      throw new ProposalServiceError(400, "Invalid scope");
+    }
+    const range = rawRange as { blockId?: unknown; start?: unknown; end?: unknown };
+    if (typeof range.blockId !== "string" || range.blockId.length === 0) {
+      throw new ProposalServiceError(400, "Invalid scope");
+    }
+    if (
+      typeof range.start !== "number" ||
+      typeof range.end !== "number" ||
+      !Number.isInteger(range.start) ||
+      !Number.isInteger(range.end)
+    ) {
+      throw new ProposalServiceError(400, "Invalid scope");
+    }
+    if (seen.has(range.blockId)) {
+      throw new ProposalServiceError(400, "Invalid scope");
+    }
+    seen.add(range.blockId);
+    ranges.push({ blockId: range.blockId, start: range.start, end: range.end });
+  }
+  return ranges;
+}
+
+function normalizeGuidance(value: unknown): ProposalGuidance | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ProposalServiceError(400, "Invalid guidance");
+  }
+  const guidance = value as { tone?: unknown; guidelines?: unknown };
+  const tone = typeof guidance.tone === "string" ? guidance.tone.trim() : "";
+  const guidelines = typeof guidance.guidelines === "string" ? guidance.guidelines.trim() : "";
+  if (!tone && !guidelines) return undefined;
+  return { tone, guidelines };
+}
+
 function normalizeVersion(value: unknown): number {
   if (
     typeof value !== "number" ||
@@ -93,9 +149,10 @@ function toWriterBlock(block: PostBlock): ProposalWriterBlock {
 function validateWriterChanges(args: {
   selectedBlockIds: string[];
   blocksById: Map<string, PostBlock>;
+  passageTexts?: Map<string, string>;
   changes: unknown;
 }): ProposalChange[] {
-  const { selectedBlockIds, blocksById, changes } = args;
+  const { selectedBlockIds, blocksById, passageTexts, changes } = args;
   if (!Array.isArray(changes) || changes.length !== selectedBlockIds.length) {
     throw new ProposalServiceError(502, "Proposal writer returned invalid changes");
   }
@@ -130,7 +187,7 @@ function validateWriterChanges(args: {
     normalized.push({
       blockId: change.blockId,
       type: block.type,
-      beforeText: postBlockText(block),
+      beforeText: passageTexts?.get(change.blockId) ?? postBlockText(block),
       afterText: change.text,
     });
   }
@@ -157,7 +214,11 @@ export class ProposalService {
   async generateProposal(input: GenerateProposalInput): Promise<ProposalResult> {
     const version = normalizeVersion(input.version);
     const instruction = normalizeInstruction(input.instruction);
-    const selectedBlockIds = normalizeSelectedBlockIds(input.selectedBlockIds);
+    const guidance = normalizeGuidance(input.guidance);
+    const scope = input.scope !== undefined ? normalizeScope(input.scope) : undefined;
+    const selectedBlockIds = scope
+      ? scope.map((range) => range.blockId)
+      : normalizeSelectedBlockIds(input.selectedBlockIds);
 
     const current = this.#getDocument(input.postId);
     if (!current) {
@@ -173,12 +234,27 @@ export class ProposalService {
     }
 
     const selectedBlocks: ProposalWriterBlock[] = [];
-    for (const id of selectedBlockIds) {
-      const block = blocksById.get(id);
+    const passageTexts = new Map<string, string>();
+    for (const range of scope ?? []) {
+      const block = blocksById.get(range.blockId);
       if (!block) {
         throw new ProposalServiceError(400, "Selected block not found");
       }
-      selectedBlocks.push(toWriterBlock(block));
+      if (!isValidPassageRange(block, range)) {
+        throw new ProposalServiceError(400, "Invalid passage scope");
+      }
+      const text = passageText(block, range);
+      passageTexts.set(range.blockId, text);
+      selectedBlocks.push({ id: block.id, type: block.type, text });
+    }
+    if (!scope) {
+      for (const id of selectedBlockIds) {
+        const block = blocksById.get(id);
+        if (!block) {
+          throw new ProposalServiceError(400, "Selected block not found");
+        }
+        selectedBlocks.push(toWriterBlock(block));
+      }
     }
 
     let writerResult: { changes: unknown };
@@ -188,9 +264,10 @@ export class ProposalService {
         instruction,
         selectedBlocks,
         document: {
-          version: 4,
+          version: 5,
           blocks: current.document.blocks.map(toWriterBlock),
         },
+        ...(guidance ? { guidance } : {}),
       });
     } catch (error) {
       if (error instanceof ProposalServiceError) throw error;
@@ -202,6 +279,7 @@ export class ProposalService {
     const changes = validateWriterChanges({
       selectedBlockIds,
       blocksById,
+      passageTexts: scope ? passageTexts : undefined,
       changes: writerResult.changes,
     });
 
@@ -211,6 +289,7 @@ export class ProposalService {
       instruction,
       selectedBlockIds,
       changes,
+      ...(scope ? { scope } : {}),
     };
   }
 }

@@ -516,9 +516,14 @@
 }
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 1rem;
   margin-bottom: 1.25rem;
+}
+@media (min-width: 40rem) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (min-width: 64rem) {
   .kpi-grid {
@@ -744,11 +749,6 @@ td:first-child a:hover,
   text-decoration: none;
   white-space: nowrap;
 }
-@media (max-width: 1100px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 @media (max-width: 760px) {
   .page-wrap {
     width: min(100% - 1.5rem, 76rem);
@@ -763,7 +763,6 @@ td:first-child a:hover,
 }
 @media (max-width: 520px) {
   .kpi-grid {
-    grid-template-columns: 1fr 1fr;
     gap: 0.65rem;
   }
   .kpi-card {
@@ -974,9 +973,6 @@ td:first-child a:hover,
   border-bottom-color: var(--line-strong);
   box-shadow: none;
 }
-.editor-document-body .block-content h2 {
-  display: none;
-}
 .editor-document-body .block-content--heading .editor-block-input {
   font-size: 1.55rem;
   font-weight: 500;
@@ -1016,28 +1012,23 @@ td:first-child a:hover,
     max-width: none;
   }
 }
-@media (max-width: 1050px) {
-  .editor-toolbar {
-    grid-template-columns: auto 1fr auto;
-  }
-  .editor-toolbar-actions .editor-copy:first-child {
-    display: none;
-  }
-}
-@media (max-width: 700px) {
+@media (max-width: 1359px) {
   .editor-toolbar {
     grid-template-columns: auto 1fr;
   }
+  .editor-toolbar-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 700px) {
   .editor-toolbar-title {
     justify-items: start;
     text-align: left;
   }
   .editor-toolbar-actions {
-    grid-column: 1 / -1;
     justify-content: space-between;
-  }
-  .editor-toolbar-actions .editor-copy:first-child {
-    display: inline-flex;
   }
   .editor-mobile-panels {
     display: flex;
@@ -1106,6 +1097,13 @@ td:first-child a:hover,
 }
 @media (min-width: 960px) {
   .settings-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
     width: min(100% - 3rem, 76rem);
+  }
+  .settings-page .settings-heading,
+  .settings-page > p[role="status"] {
+    grid-column: 1 / -1;
   }
 }

@@ -2,11 +2,13 @@ import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Page, Response } from "@playwright/test";
+import { openBlockEditor } from "./editor-helpers";
 
-function readDocument(
-  postId: number,
-):
-  | { version?: number; blocks?: Array<{ id?: unknown; type?: unknown; text?: unknown }> }
+function readDocument(postId: number):
+  | {
+      version?: number;
+      blocks?: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
+    }
   | undefined {
   const dataDir = process.env.BLOG_DATA_DIR!;
   const dbPath = path.join(dataDir, "blog.db");
@@ -21,7 +23,7 @@ function readDocument(
 
 async function createDraft(page: Page, title: string) {
   await page.goto("/posts");
-  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("link", { name: "New article" }).click();
   await expect(page).toHaveURL(/\/posts\/new\/?$/);
 
   await page.getByRole("textbox", { name: /title/i }).fill(title);
@@ -47,8 +49,14 @@ function postResponseWithBlocksPredicate(postId: number, expectedTexts: readonly
     if (!response.url().includes(`/posts/${postId}`)) return false;
     if (response.status() !== 200) return false;
     try {
-      const body = (await response.json()) as { document?: { blocks?: Array<{ text?: unknown }> } };
-      const texts = body?.document?.blocks?.map((block) => block?.text);
+      const body = (await response.json()) as {
+        document?: {
+          blocks?: Array<{ segments?: Array<{ text?: unknown }> }>;
+        };
+      };
+      const texts = body?.document?.blocks?.map((block) =>
+        block?.segments?.map((segment) => segment.text).join(""),
+      );
       return (
         Array.isArray(texts) &&
         texts.length === expectedTexts.length &&
@@ -69,18 +77,16 @@ test("reorder blocks with keyboard move controls persists order and ids", async 
 
   await page.waitForLoadState("networkidle");
 
-  const firstContent = page.getByRole("textbox", { name: /block 1 content/i });
-  await expect(firstContent).toBeVisible({ timeout: 10_000 });
+  const firstContent = await openBlockEditor(page, 1);
 
   let savePromise = page.waitForResponse(postResponsePredicate(postId));
   await firstContent.fill(firstText);
   const firstSave = await savePromise;
   expect(firstSave.status()).toBe(200);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("button", { name: /add block/i }).click();
-  const secondContent = page.getByRole("textbox", { name: /block 2 content/i });
-  await expect(secondContent).toBeVisible({ timeout: 10_000 });
+  const secondContent = await openBlockEditor(page, 2);
 
   savePromise = page.waitForResponse(
     postResponseWithBlocksPredicate(postId, [firstText, secondText]),
@@ -88,7 +94,7 @@ test("reorder blocks with keyboard move controls persists order and ids", async 
   await secondContent.fill(secondText);
   const secondSave = await savePromise;
   expect(secondSave.status()).toBe(200);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   // Reorder: move block 2 above block 1 using the draggable wrapper's keyboard support.
   const dragHandleTwo = page.getByRole("button", { name: "Drag block 2 to reorder" });
@@ -104,25 +110,25 @@ test("reorder blocks with keyboard move controls persists order and ids", async 
   expect(reorderResponse.status()).toBe(200);
 
   const reorderBody = (await reorderResponse.json()) as {
-    document: { blocks: Array<{ id: string; text?: string }> };
+    document: {
+      blocks: Array<{ id: string; segments?: Array<{ text?: string }> }>;
+    };
   };
   const responseIds = reorderBody.document.blocks.map((block) => block.id);
-  const responseTexts = reorderBody.document.blocks.map((block) => block.text);
+  const responseTexts = reorderBody.document.blocks.map((block) =>
+    block.segments?.map((segment) => segment.text).join(""),
+  );
   expect(responseTexts).toEqual([secondText, firstText]);
 
   // Visible order must match the persisted response order.
-  const visibleTextsBeforeReload = await page
-    .getByRole("textbox", { name: /block \d+ content/i })
-    .evaluateAll((elements) => elements.map((element) => (element as HTMLTextAreaElement).value));
-  expect(visibleTextsBeforeReload).toEqual(responseTexts);
+  await expect(await openBlockEditor(page, 1)).toHaveValue(secondText);
+  await expect(await openBlockEditor(page, 2)).toHaveValue(firstText);
 
   await page.reload();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
-  const visibleTextsAfterReload = await page
-    .getByRole("textbox", { name: /block \d+ content/i })
-    .evaluateAll((elements) => elements.map((element) => (element as HTMLTextAreaElement).value));
-  expect(visibleTextsAfterReload).toEqual([secondText, firstText]);
+  await expect(await openBlockEditor(page, 1)).toHaveValue(secondText);
+  await expect(await openBlockEditor(page, 2)).toHaveValue(firstText);
 
   const reloadedDocument = readDocument(postId);
   const reloadedIds = (reloadedDocument?.blocks ?? []).map((block) => block.id);
@@ -138,24 +144,22 @@ test("reorder blocks by dragging a block handle persists order and ids", async (
 
   await page.waitForLoadState("networkidle");
 
-  const firstContent = page.getByRole("textbox", { name: /block 1 content/i });
-  await expect(firstContent).toBeVisible({ timeout: 10_000 });
+  const firstContent = await openBlockEditor(page, 1);
 
   let savePromise = page.waitForResponse(postResponsePredicate(postId));
   await firstContent.fill(firstText);
   await savePromise;
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("button", { name: /add block/i }).click();
-  const secondContent = page.getByRole("textbox", { name: /block 2 content/i });
-  await expect(secondContent).toBeVisible({ timeout: 10_000 });
+  const secondContent = await openBlockEditor(page, 2);
 
   savePromise = page.waitForResponse(
     postResponseWithBlocksPredicate(postId, [firstText, secondText]),
   );
   await secondContent.fill(secondText);
   await savePromise;
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
   const dragHandleTwo = page.locator("[data-dnd-handle]").nth(1);
   const dragHandleOne = page.locator("[data-dnd-handle]").nth(0);
@@ -163,24 +167,39 @@ test("reorder blocks by dragging a block handle persists order and ids", async (
   const reorderPromise = page.waitForResponse(
     postResponseWithBlocksPredicate(postId, [secondText, firstText]),
   );
-  await dragHandleTwo.dragTo(dragHandleOne);
+  // The handle is hover/focus-revealed and its left part is covered by the
+  // note button, so press near its right edge and drag manually: the pointer
+  // sensor needs a press, sustained movement, and release.
+  const from = await dragHandleTwo.boundingBox();
+  const to = await dragHandleOne.boundingBox();
+  if (!from || !to) throw new Error("Drag handles must be visible to drag");
+  const pressX = from.x + from.width - 3;
+  await page.mouse.move(pressX, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pressX, (from.y + to.y) / 2, { steps: 5 });
+  // End above the target block: with a rendered (shorter) block the handle
+  // centre falls inside the dragged item's own drop slot.
+  await page.mouse.move(to.x + to.width - 3, to.y - 40, { steps: 5 });
+  await page.mouse.up();
   const reorderResponse = await reorderPromise;
   expect(reorderResponse.status()).toBe(200);
 
   const reorderBody = (await reorderResponse.json()) as {
-    document: { blocks: Array<{ id: string; text?: string }> };
+    document: {
+      blocks: Array<{ id: string; segments?: Array<{ text?: string }> }>;
+    };
   };
   const responseIds = reorderBody.document.blocks.map((block) => block.id);
-  const responseTexts = reorderBody.document.blocks.map((block) => block.text);
+  const responseTexts = reorderBody.document.blocks.map((block) =>
+    block.segments?.map((segment) => segment.text).join(""),
+  );
   expect(responseTexts).toEqual([secondText, firstText]);
 
   await page.reload();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
 
-  const visibleTextsAfterReload = await page
-    .getByRole("textbox", { name: /block \d+ content/i })
-    .evaluateAll((elements) => elements.map((element) => (element as HTMLTextAreaElement).value));
-  expect(visibleTextsAfterReload).toEqual([secondText, firstText]);
+  await expect(await openBlockEditor(page, 1)).toHaveValue(secondText);
+  await expect(await openBlockEditor(page, 2)).toHaveValue(firstText);
 
   const reloadedDocument = readDocument(postId);
   const reloadedIds = (reloadedDocument?.blocks ?? []).map((block) => block.id);

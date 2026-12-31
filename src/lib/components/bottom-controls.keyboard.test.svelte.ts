@@ -11,7 +11,7 @@ afterEach(() => {
   window.history.pushState({}, "", "/");
 });
 
-function renderBottomControls(pathname = "/") {
+function renderBottomControls(pathname = "/", storedLastArticleId?: string) {
   vi.stubGlobal(
     "matchMedia",
     vi.fn().mockReturnValue({
@@ -21,11 +21,14 @@ function renderBottomControls(pathname = "/") {
     }),
   );
   window.localStorage.clear();
+  if (storedLastArticleId) {
+    window.localStorage.setItem("draftroom.lastArticleId", storedLastArticleId);
+  }
   window.history.pushState({}, "", pathname);
   render(BottomControlsHarness, { props: { pathname } });
 }
 
-test("workspace navigation links to real routes and marks the matching section current", () => {
+test("workspace navigation links to real routes and marks the matching section current", async () => {
   renderBottomControls();
   const navigation = screen.getByRole("navigation", { name: "Workspace" });
   const brandLink = screen.getByRole("link", { name: "Draftroom" });
@@ -36,7 +39,7 @@ test("workspace navigation links to real routes and marks the matching section c
   expect(brandLink.getAttribute("href")).toBe("/");
   expect(homeLink.getAttribute("href")).toBe("/");
   expect(postsLink.getAttribute("href")).toBe("/posts");
-  expect(editorLink.getAttribute("href")).toBe("/posts");
+  expect(editorLink.getAttribute("href")).toBe("/posts/new");
   expect(homeLink.getAttribute("aria-current")).toBe("page");
   expect(postsLink.getAttribute("aria-current")).toBeNull();
   expect(editorLink.getAttribute("aria-current")).toBeNull();
@@ -44,6 +47,12 @@ test("workspace navigation links to real routes and marks the matching section c
   cleanup();
   renderBottomControls("/posts/42");
   expect(screen.getByRole("link", { name: "Editor" }).getAttribute("aria-current")).toBe("page");
+
+  cleanup();
+  renderBottomControls("/", "42");
+  await waitFor(() =>
+    expect(screen.getByRole("link", { name: "Editor" }).getAttribute("href")).toBe("/posts/42"),
+  );
 });
 
 test("mobile navigation opens and Escape dismisses the drawer", async () => {

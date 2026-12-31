@@ -6,6 +6,13 @@ import {
   type PostBlock,
   type PostDocument,
 } from "#lib/server/db";
+import { parseInline } from "#lib/markdown";
+import {
+  applyPassageReplacement,
+  isValidPassageRange,
+  passageText,
+  type PassageRange,
+} from "#lib/components/editor/passage-scope";
 import type { RequestHandler } from "./$types";
 
 type ProposalChange = {
@@ -24,6 +31,8 @@ function isBlockType(value: unknown): value is PostBlock["type"] {
     value === "ordered-list" ||
     value === "task-list" ||
     value === "code" ||
+    value === "table" ||
+    value === "image" ||
     value === "divider"
   );
 }
@@ -34,6 +43,7 @@ type AcceptProposalPayload = {
     basedOnVersion: number;
     selectedBlockIds: string[];
     changes: ProposalChange[];
+    scope?: PassageRange[];
   };
 };
 
@@ -53,6 +63,7 @@ function parsePayload(value: unknown, routePostId: number): AcceptProposalPayloa
     basedOnVersion?: unknown;
     selectedBlockIds?: unknown;
     changes?: unknown;
+    scope?: unknown;
   };
 
   if (
@@ -136,12 +147,51 @@ function parsePayload(value: unknown, routePostId: number): AcceptProposalPayloa
     }
   }
 
+  let scope: PassageRange[] | undefined;
+  if (proposalRecord.scope !== undefined) {
+    if (!Array.isArray(proposalRecord.scope) || proposalRecord.scope.length === 0) {
+      error(400, "Invalid proposal scope");
+    }
+    const seenScopeIds = new Set<string>();
+    scope = [];
+    for (const rawRange of proposalRecord.scope) {
+      if (typeof rawRange !== "object" || rawRange === null || Array.isArray(rawRange)) {
+        error(400, "Invalid proposal scope");
+      }
+      const rangeRecord = rawRange as { blockId?: unknown; start?: unknown; end?: unknown };
+      if (
+        typeof rangeRecord.blockId !== "string" ||
+        rangeRecord.blockId.length === 0 ||
+        typeof rangeRecord.start !== "number" ||
+        typeof rangeRecord.end !== "number" ||
+        !Number.isInteger(rangeRecord.start) ||
+        !Number.isInteger(rangeRecord.end)
+      ) {
+        error(400, "Invalid proposal scope");
+      }
+      if (seenScopeIds.has(rangeRecord.blockId)) {
+        error(400, "Invalid proposal scope");
+      }
+      seenScopeIds.add(rangeRecord.blockId);
+      scope.push({ blockId: rangeRecord.blockId, start: rangeRecord.start, end: rangeRecord.end });
+    }
+    if (scope.length !== selectedBlockIds.length) {
+      error(400, "Proposal selection mismatch");
+    }
+    for (const id of selectedBlockIds) {
+      if (!seenScopeIds.has(id)) {
+        error(400, "Proposal selection mismatch");
+      }
+    }
+  }
+
   return {
     proposal: {
       postId: proposalRecord.postId,
       basedOnVersion: proposalRecord.basedOnVersion,
       selectedBlockIds,
       changes,
+      ...(scope ? { scope } : {}),
     },
   };
 }
@@ -175,6 +225,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
     changesById.set(change.blockId, change);
   }
 
+  const scopeById = new Map<string, PassageRange>();
+  for (const range of proposal.scope ?? []) {
+    scopeById.set(range.blockId, range);
+  }
+
   for (const selectedId of proposal.selectedBlockIds) {
     const block = current.document.blocks.find((candidate) => candidate.id === selectedId);
     if (!block) {
@@ -184,7 +239,15 @@ export const POST: RequestHandler = async ({ params, request }) => {
     if (!change) {
       error(400, "Proposal selection mismatch");
     }
-    if (change.type !== block.type || change.beforeText !== postBlockText(block)) {
+    if (change.type !== block.type) {
+      error(409, "Proposal target mismatch");
+    }
+    const range = scopeById.get(selectedId);
+    if (range) {
+      if (!isValidPassageRange(block, range) || change.beforeText !== passageText(block, range)) {
+        error(409, "Proposal target mismatch");
+      }
+    } else if (change.beforeText !== postBlockText(block)) {
       error(409, "Proposal target mismatch");
     }
   }
@@ -194,24 +257,31 @@ export const POST: RequestHandler = async ({ params, request }) => {
     if (!change) {
       return block;
     }
-    // Only selected/validated targets reach this point; apply text only.
+    const range = scopeById.get(block.id);
+    if (range) {
+      return applyPassageReplacement(block, range, change.afterText);
+    }
+    // Only selected/validated targets reach this point; parse proposed
+    // markdown so formatting in the proposal becomes real segments.
     if (block.type === "list" || block.type === "ordered-list") {
-      return { ...block, items: change.afterText.split("\n") };
+      return { ...block, items: change.afterText.split("\n").map((line) => parseInline(line)) };
     }
     if (block.type === "task-list") {
       return {
         ...block,
-        items: change.afterText
-          .split("\n")
-          .map((text, index) => ({ text, checked: block.items[index]?.checked ?? false })),
+        items: change.afterText.split("\n").map((text, index) => ({
+          text: parseInline(text),
+          checked: block.items[index]?.checked ?? false,
+        })),
       };
     }
-    if (block.type === "divider") return block;
-    return { ...block, text: change.afterText };
+    if (block.type === "divider" || block.type === "table" || block.type === "image") return block;
+    if (block.type === "code") return { ...block, text: change.afterText };
+    return { ...block, segments: parseInline(change.afterText) };
   });
 
   const nextDocument: PostDocument = {
-    version: 4,
+    version: 5,
     blocks: nextBlocks,
   };
 

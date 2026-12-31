@@ -5,20 +5,24 @@ import type { ProposalWriter } from "./proposal-writer";
 import type { PostBlock, PostDocument } from "#lib/server/db";
 
 function doc(version: number, blocks: PostBlock[]): { version: number; document: PostDocument } {
-  return { version, document: { version: 4, blocks } };
+  return { version, document: { version: 5, blocks } };
 }
 
 const blocks: PostBlock[] = [
-  { type: "paragraph", id: "p1", text: "Original paragraph" },
-  { type: "heading", id: "h1", level: 2, text: "Heading text" },
+  { type: "paragraph", id: "p1", segments: [{ text: "Original paragraph" }] },
+  { type: "heading", id: "h1", level: 2, segments: [{ text: "Heading text" }] },
 ];
 
 test("proposal generation sends new block kinds to the writer as text", async () => {
   const addedBlocks: PostBlock[] = [
-    { type: "quote", id: "q", text: "Quoted words" },
-    { type: "list", id: "ul", items: ["first", "second"] },
-    { type: "ordered-list", id: "ol", items: ["one", "two"] },
-    { type: "task-list", id: "tasks", items: [{ text: "checked task", checked: true }] },
+    { type: "quote", id: "q", segments: [{ text: "Quoted words" }] },
+    { type: "list", id: "ul", items: [[{ text: "first" }], [{ text: "second" }]] },
+    { type: "ordered-list", id: "ol", items: [[{ text: "one" }], [{ text: "two" }]] },
+    {
+      type: "task-list",
+      id: "tasks",
+      items: [{ text: [{ text: "checked task" }], checked: true }],
+    },
     { type: "code", id: "code", text: "const answer = 42" },
     { type: "divider", id: "divider" },
   ];
@@ -71,7 +75,7 @@ test("generation returns an inert version-bound proposal with only selected chan
         { id: "p1", type: "paragraph", text: "Original paragraph" },
       ]);
       expect(input.document).toEqual({
-        version: 4,
+        version: 5,
         blocks: [
           { id: "p1", type: "paragraph", text: "Original paragraph" },
           { id: "h1", type: "heading", text: "Heading text" },
@@ -105,7 +109,9 @@ test("generation returns an inert version-bound proposal with only selected chan
 });
 
 test("generated proposals are inert until the caller explicitly accepts them", async () => {
-  const source = doc(1, [{ type: "paragraph", id: "p1", text: "Original paragraph" }]);
+  const source = doc(1, [
+    { type: "paragraph", id: "p1", segments: [{ text: "Original paragraph" }] },
+  ]);
   const writer: ProposalWriter = {
     async generateProposal() {
       return { changes: [{ blockId: "p1", text: "Suggested paragraph" }] };
@@ -122,7 +128,7 @@ test("generated proposals are inert until the caller explicitly accepts them", a
 
   expect(proposal.changes[0]?.afterText).toBe("Suggested paragraph");
   expect(source.document.blocks).toEqual([
-    { type: "paragraph", id: "p1", text: "Original paragraph" },
+    { type: "paragraph", id: "p1", segments: [{ text: "Original paragraph" }] },
   ]);
 });
 
@@ -312,4 +318,70 @@ test("writer failure raw stderr is redacted to a generic 502", async () => {
       selectedBlockIds: ["p1"],
     }),
   ).rejects.toMatchObject({ status: 400 });
+});
+
+test("scoped generation sends only the selected passage text to the writer", async () => {
+  const writer: ProposalWriter = {
+    async generateProposal(input) {
+      expect(input.selectedBlocks).toEqual([{ id: "p1", type: "paragraph", text: "Original" }]);
+      return { changes: [{ blockId: "p1", text: "Revised" }] };
+    },
+  };
+  const service = new ProposalService({ writer, getDocument: () => doc(1, blocks) });
+  const result = await service.generateProposal({
+    postId: 7,
+    version: 1,
+    instruction: "Tighten",
+    scope: [{ blockId: "p1", start: 0, end: 8 }],
+  });
+  expect(result.selectedBlockIds).toEqual(["p1"]);
+  expect(result.scope).toEqual([{ blockId: "p1", start: 0, end: 8 }]);
+  expect(result.changes).toEqual([
+    { blockId: "p1", type: "paragraph", beforeText: "Original", afterText: "Revised" },
+  ]);
+});
+
+test("scoped generation rejects short, duplicate and non-passage ranges", async () => {
+  const writer: ProposalWriter = {
+    async generateProposal() {
+      throw new Error("writer must not run");
+    },
+  };
+  const service = new ProposalService({ writer, getDocument: () => doc(1, blocks) });
+  await expect(
+    service.generateProposal({
+      postId: 7,
+      version: 1,
+      instruction: "Tighten",
+      scope: [{ blockId: "p1", start: 0, end: 2 }],
+    }),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    service.generateProposal({
+      postId: 7,
+      version: 1,
+      instruction: "Tighten",
+      scope: [
+        { blockId: "p1", start: 0, end: 8 },
+        { blockId: "p1", start: 9, end: 17 },
+      ],
+    }),
+  ).rejects.toMatchObject({ status: 400 });
+});
+
+test("generation passes guidance through to the writer", async () => {
+  const writer: ProposalWriter = {
+    async generateProposal(input) {
+      expect(input.guidance).toEqual({ tone: "warm", guidelines: "Use plain language" });
+      return { changes: [{ blockId: "p1", text: "Revised paragraph" }] };
+    },
+  };
+  const service = new ProposalService({ writer, getDocument: () => doc(1, blocks) });
+  await service.generateProposal({
+    postId: 7,
+    version: 1,
+    instruction: "Tighten",
+    selectedBlockIds: ["p1"],
+    guidance: { tone: " warm ", guidelines: "Use plain language" },
+  });
 });

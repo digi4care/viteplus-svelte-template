@@ -8,7 +8,7 @@ const fallbackDataDir = path.join(process.env.XDG_DATA_HOME!, "ai-content-writer
 
 test("draft is persisted in configured BLOG_DATA_DIR, not the fallback path", async ({ page }) => {
   await page.goto("/posts");
-  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("link", { name: "New article" }).click();
 
   await expect(page).toHaveURL(/\/posts\/new\/?$/);
 
@@ -17,7 +17,7 @@ test("draft is persisted in configured BLOG_DATA_DIR, not the fallback path", as
   await page.getByRole("button", { name: /create|save|submit|draft/i }).click({ force: true });
 
   await expect(page).toHaveURL(/\/posts\/[1-9][0-9]*\/?$/);
-  await expect(page.getByText(title)).toBeVisible();
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
   const configuredDbPath = path.join(configuredDataDir, "blog.db");
   expect(fs.existsSync(configuredDbPath)).toBe(true);

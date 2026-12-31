@@ -29,8 +29,8 @@ test("durable ACP settings migration preserves posts and stores clients, routes,
   const postDocumentVersion = database
     .prepare("SELECT version FROM post_documents WHERE post_id = ?")
     .get(postId) as { version: number };
-  expect(postDocumentVersion.version).toBe(4);
-  expect(getPostDocument(postId)?.document.version).toBe(4);
+  expect(postDocumentVersion.version).toBe(5);
+  expect(getPostDocument(postId)?.document.version).toBe(5);
   expect(listAiClients()).toEqual([]);
   expect(listAiRoutes()).toEqual([]);
 

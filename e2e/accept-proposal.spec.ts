@@ -1,13 +1,14 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openBlockEditor } from "./editor-helpers";
 
 function readDocument(postId: number):
   | {
       version?: number;
       document?: {
         version?: number;
-        blocks?: Array<{ id?: unknown; type?: unknown; text?: unknown }>;
+        blocks?: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
       };
     }
   | undefined {
@@ -21,7 +22,7 @@ function readDocument(postId: number):
   if (!row) return undefined;
   const parsed = JSON.parse(row.document_json) as {
     version?: number;
-    blocks?: Array<{ id?: unknown; type?: unknown; text?: unknown }>;
+    blocks?: Array<{ id?: unknown; type?: unknown; segments?: Array<{ text?: unknown }> }>;
   };
   return { version: row.version, document: parsed };
 }
@@ -49,12 +50,12 @@ test("accept proposal updates only selected block text", async ({ page, request 
 
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
+      version: 5,
       document: {
-        version: 3,
+        version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, text: beforePara },
-          { type: "heading", id: headingId, text: headingText },
+          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
+          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
         ],
       },
     },
@@ -81,7 +82,9 @@ test("accept proposal updates only selected block text", async ({ page, request 
   expect(proposalResponse.status()).toBe(200);
   const accepted = (await proposalResponse.json()) as {
     version: number;
-    document: { blocks: Array<{ id: string; type: string; text: string }> };
+    document: {
+      blocks: Array<{ id: string; type: string; segments?: Array<{ text?: string }> }>;
+    };
     appliedBlockIds: string[];
   };
 
@@ -89,18 +92,16 @@ test("accept proposal updates only selected block text", async ({ page, request 
   expect(accepted.appliedBlockIds).toEqual([paraId]);
   expect(accepted.document.blocks.map((block) => block.id)).toEqual([paraId, headingId]);
   expect(accepted.document.blocks.map((block) => block.type)).toEqual(["paragraph", "heading"]);
-  expect(accepted.document.blocks[0].text).toBe(afterPara);
-  expect(accepted.document.blocks[1].text).toBe(headingText);
+  expect(accepted.document.blocks[0].segments?.[0]?.text).toBe(afterPara);
+  expect(accepted.document.blocks[1].segments?.[0]?.text).toBe(headingText);
 
   const afterDoc = readDocument(postId);
   expect(afterDoc?.version).toBe(basedOnVersion + 1);
-  expect(afterDoc?.document?.blocks?.[0]?.text).toBe(afterPara);
-  expect(afterDoc?.document?.blocks?.[1]?.text).toBe(headingText);
+  expect(afterDoc?.document?.blocks?.[0]?.segments?.[0]?.text).toBe(afterPara);
+  expect(afterDoc?.document?.blocks?.[1]?.segments?.[0]?.text).toBe(headingText);
 
   await page.goto(`/posts/${postId}`);
-  await expect(page.getByRole("textbox", { name: /block 1 content/i })).toHaveValue(afterPara, {
-    timeout: 10_000,
-  });
+  await expect(await openBlockEditor(page, 1)).toHaveValue(afterPara, { timeout: 10_000 });
 });
 
 test("stale proposal returns 409 and preserves newer document", async ({ request }) => {
@@ -114,12 +115,12 @@ test("stale proposal returns 409 and preserves newer document", async ({ request
 
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
+      version: 5,
       document: {
-        version: 3,
+        version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, text: beforePara },
-          { type: "heading", id: headingId, text: headingText },
+          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
+          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
         ],
       },
     },
@@ -133,10 +134,10 @@ test("stale proposal returns 409 and preserves newer document", async ({ request
     data: {
       version: basedOnVersion,
       document: {
-        version: 3,
+        version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, text: newerPara },
-          { type: "heading", id: headingId, text: headingText },
+          { type: "paragraph", id: paraId, segments: [{ text: newerPara }] },
+          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
         ],
       },
     },
@@ -166,7 +167,7 @@ test("stale proposal returns 409 and preserves newer document", async ({ request
 
   const afterDoc = readDocument(postId);
   expect(afterDoc?.version).toBe(newerVersion);
-  expect(afterDoc?.document?.blocks?.[0]?.text).toBe(newerPara);
+  expect(afterDoc?.document?.blocks?.[0]?.segments?.[0]?.text).toBe(newerPara);
 });
 
 test("proposal with unselected changed block returns 400 and does not write", async ({
@@ -182,12 +183,12 @@ test("proposal with unselected changed block returns 400 and does not write", as
 
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
-      version: 3,
+      version: 5,
       document: {
-        version: 3,
+        version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, text: beforePara },
-          { type: "heading", id: headingId, text: headingText },
+          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
+          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
         ],
       },
     },

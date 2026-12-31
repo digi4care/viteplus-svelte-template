@@ -15,39 +15,9 @@ type PostRow = {
   updated_at: string;
 };
 
-type ParagraphBlock = {
-  type: "paragraph";
-  id: string;
-  text: string;
-};
-
-type HeadingBlock = {
-  type: "heading";
-  id: string;
-  level: 1 | 2 | 3 | 4 | 5 | 6;
-  text: string;
-};
-
-type QuoteBlock = { type: "quote"; id: string; text: string };
-type ListBlock =
-  | { type: "list"; id: string; items: string[] }
-  | { type: "ordered-list"; id: string; items: string[] };
-type TaskBlock = { type: "task-list"; id: string; items: { text: string; checked: boolean }[] };
-type CodeBlock = { type: "code"; id: string; text: string };
-type DividerBlock = { type: "divider"; id: string };
-type PostBlock =
-  | ParagraphBlock
-  | HeadingBlock
-  | QuoteBlock
-  | ListBlock
-  | TaskBlock
-  | CodeBlock
-  | DividerBlock;
-
-type PostDocument = {
-  version: 4;
-  blocks: PostBlock[];
-};
+import type { PostBlock, PostDocument, Segment } from "#lib/blocks";
+import { isHeadingLevel, textToSegments } from "#lib/blocks";
+import { blockPlainText } from "#lib/markdown";
 
 type LegacyParagraphBlockV1 = {
   type: "paragraph";
@@ -76,6 +46,18 @@ type LegacyPostDocumentV3 = {
   blocks: { type: "paragraph" | "heading"; id: string; text: string }[];
 };
 
+type LegacyPostBlockV4 =
+  | { type: "paragraph" | "quote" | "code"; id: string; text: string }
+  | { type: "heading"; id: string; level: number; text: string }
+  | { type: "list" | "ordered-list"; id: string; items: string[] }
+  | { type: "task-list"; id: string; items: { text: string; checked: boolean }[] }
+  | { type: "divider"; id: string };
+
+type LegacyPostDocumentV4 = {
+  version: 4;
+  blocks: LegacyPostBlockV4[];
+};
+
 type PostDocumentRow = {
   postId: number;
   version: number;
@@ -86,8 +68,8 @@ let db: DatabaseSync | null = null;
 
 function createInitialDocument(): PostDocument {
   return {
-    version: 4,
-    blocks: [{ type: "paragraph", id: randomUUID(), text: "" }],
+    version: 5,
+    blocks: [{ type: "paragraph", id: randomUUID(), segments: [] }],
   };
 }
 
@@ -95,61 +77,66 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isParagraphBlock(value: unknown): value is ParagraphBlock {
+function isSegment(value: unknown): value is Segment {
   if (!isRecord(value)) return false;
-  return (
-    value.type === "paragraph" &&
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    typeof value.text === "string"
-  );
+  if (typeof value.text !== "string") return false;
+  if (value.bold !== undefined && typeof value.bold !== "boolean") return false;
+  if (value.italic !== undefined && typeof value.italic !== "boolean") return false;
+  if (value.strike !== undefined && typeof value.strike !== "boolean") return false;
+  if (value.code !== undefined && typeof value.code !== "boolean") return false;
+  if (value.link !== undefined && typeof value.link !== "string") return false;
+  if (value.color !== undefined && typeof value.color !== "string") return false;
+  if (value.background !== undefined && typeof value.background !== "string") return false;
+  return true;
 }
 
-function isHeadingBlock(value: unknown): value is HeadingBlock {
-  if (!isRecord(value)) return false;
-  return (
-    value.type === "heading" &&
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    typeof value.text === "string" &&
-    typeof value.level === "number" &&
-    [1, 2, 3, 4, 5, 6].includes(value.level)
-  );
+function isSegments(value: unknown): value is Segment[] {
+  return Array.isArray(value) && value.every(isSegment);
 }
 
 function isPostBlock(value: unknown): value is PostBlock {
   if (!isRecord(value) || typeof value.id !== "string" || value.id.length === 0) return false;
-  if (value.type === "paragraph" || value.type === "quote" || value.type === "code") {
-    return typeof value.text === "string";
+  switch (value.type) {
+    case "paragraph":
+    case "quote":
+      return isSegments(value.segments);
+    case "heading":
+      return (
+        typeof value.level === "number" && isHeadingLevel(value.level) && isSegments(value.segments)
+      );
+    case "list":
+    case "ordered-list":
+      return Array.isArray(value.items) && value.items.every(isSegments);
+    case "task-list":
+      return (
+        Array.isArray(value.items) &&
+        value.items.every(
+          (item) => isRecord(item) && isSegments(item.text) && typeof item.checked === "boolean",
+        )
+      );
+    case "code":
+      return typeof value.text === "string";
+    case "table":
+      return (
+        isSegmentsArrayOfSegments(value.header) &&
+        Array.isArray(value.rows) &&
+        value.rows.every(isSegmentsArrayOfSegments)
+      );
+    case "image":
+      return typeof value.alt === "string" && typeof value.url === "string";
+    case "divider":
+      return true;
+    default:
+      return false;
   }
-  if (value.type === "heading") return isHeadingBlock(value);
-  if (value.type === "list" || value.type === "ordered-list") {
-    return Array.isArray(value.items) && value.items.every((item) => typeof item === "string");
-  }
-  if (value.type === "task-list") {
-    return (
-      Array.isArray(value.items) &&
-      value.items.every(
-        (item) =>
-          isRecord(item) && typeof item.text === "string" && typeof item.checked === "boolean",
-      )
-    );
-  }
-  return value.type === "divider";
+}
+
+function isSegmentsArrayOfSegments(value: unknown): value is Segment[][] {
+  return Array.isArray(value) && value.every(isSegments);
 }
 
 export function postBlockText(block: PostBlock): string {
-  if (block.type === "divider") return "";
-  if (block.type === "list" || block.type === "ordered-list") return block.items.join("\n");
-  if (block.type === "task-list") return block.items.map((item) => item.text).join("\n");
-  if (
-    block.type === "paragraph" ||
-    block.type === "heading" ||
-    block.type === "quote" ||
-    block.type === "code"
-  )
-    return block.text;
-  throw new Error("Unsupported block type");
+  return blockPlainText(block);
 }
 
 function hasUniqueBlockIds(blocks: PostBlock[]): boolean {
@@ -163,7 +150,7 @@ function hasUniqueBlockIds(blocks: PostBlock[]): boolean {
 
 function isPostDocument(value: unknown): value is PostDocument {
   if (!isRecord(value)) return false;
-  if (value.version !== 4) return false;
+  if (value.version !== 5) return false;
   if (!Array.isArray(value.blocks)) return false;
   if (!value.blocks.every(isPostBlock)) return false;
   return hasUniqueBlockIds(value.blocks as PostBlock[]);
@@ -182,7 +169,14 @@ function isLegacyPostDocumentV2(value: unknown): value is LegacyPostDocumentV2 {
   if (!isRecord(value)) return false;
   if (value.version !== 2) return false;
   if (!Array.isArray(value.blocks) || value.blocks.length !== 1) return false;
-  return isParagraphBlock(value.blocks[0]);
+  const block = value.blocks[0];
+  return (
+    isRecord(block) &&
+    block.type === "paragraph" &&
+    typeof block.id === "string" &&
+    block.id.length > 0 &&
+    typeof block.text === "string"
+  );
 }
 
 function migrateLegacyPostDocumentV1(document: LegacyPostDocumentV1): PostDocument {
@@ -190,28 +184,16 @@ function migrateLegacyPostDocumentV1(document: LegacyPostDocumentV1): PostDocume
   const id =
     typeof legacyBlock.id === "string" && legacyBlock.id.length > 0 ? legacyBlock.id : randomUUID();
   return {
-    version: 4,
-    blocks: [
-      {
-        type: "paragraph",
-        id,
-        text: legacyBlock.text,
-      },
-    ],
+    version: 5,
+    blocks: [{ type: "paragraph", id, segments: textToSegments(legacyBlock.text) }],
   };
 }
 
 function migrateLegacyPostDocumentV2(document: LegacyPostDocumentV2): PostDocument {
   const block = document.blocks[0];
   return {
-    version: 4,
-    blocks: [
-      {
-        type: "paragraph",
-        id: block.id,
-        text: block.text,
-      },
-    ],
+    version: 5,
+    blocks: [{ type: "paragraph", id: block.id, segments: textToSegments(block.text) }],
   };
 }
 
@@ -227,15 +209,82 @@ function isLegacyPostDocumentV3(value: unknown): value is LegacyPostDocumentV3 {
   );
 }
 
+function isLegacyPostDocumentV4(value: unknown): value is LegacyPostDocumentV4 {
+  if (!isRecord(value) || value.version !== 4 || !Array.isArray(value.blocks)) return false;
+  return value.blocks.every((block) => {
+    if (!isRecord(block) || typeof block.id !== "string" || block.id.length === 0) return false;
+    switch (block.type) {
+      case "paragraph":
+      case "quote":
+      case "code":
+        return typeof block.text === "string";
+      case "heading":
+        return typeof block.text === "string" && typeof block.level === "number";
+      case "list":
+      case "ordered-list":
+        return Array.isArray(block.items) && block.items.every((item) => typeof item === "string");
+      case "task-list":
+        return (
+          Array.isArray(block.items) &&
+          block.items.every(
+            (item) =>
+              isRecord(item) && typeof item.text === "string" && typeof item.checked === "boolean",
+          )
+        );
+      case "divider":
+        return true;
+      default:
+        return false;
+    }
+  });
+}
+
+function migrateLegacyPostDocumentV4(document: LegacyPostDocumentV4): PostDocument {
+  return {
+    version: 5,
+    blocks: document.blocks.map((block): PostBlock => {
+      switch (block.type) {
+        case "paragraph":
+        case "quote":
+          return { type: block.type, id: block.id, segments: textToSegments(block.text) };
+        case "heading":
+          return {
+            type: "heading",
+            id: block.id,
+            level: isHeadingLevel(block.level) ? block.level : 2,
+            segments: textToSegments(block.text),
+          };
+        case "list":
+        case "ordered-list":
+          return { type: block.type, id: block.id, items: block.items.map(textToSegments) };
+        case "task-list":
+          return {
+            type: "task-list",
+            id: block.id,
+            items: block.items.map((item) => ({
+              text: textToSegments(item.text),
+              checked: item.checked,
+            })),
+          };
+        case "code":
+          return { type: "code", id: block.id, text: block.text };
+        case "divider":
+          return { type: "divider", id: block.id };
+      }
+    }),
+  };
+}
+
 function migratePostDocument(value: unknown): PostDocument | null {
   if (isPostDocument(value)) return value;
+  if (isLegacyPostDocumentV4(value)) return migrateLegacyPostDocumentV4(value);
   if (isLegacyPostDocumentV3(value))
     return {
-      version: 4,
+      version: 5,
       blocks: value.blocks.map((block): PostBlock =>
         block.type === "heading"
-          ? { type: "heading", id: block.id, text: block.text, level: 2 }
-          : { type: "paragraph", id: block.id, text: block.text },
+          ? { type: "heading", id: block.id, level: 2, segments: textToSegments(block.text) }
+          : { type: "paragraph", id: block.id, segments: textToSegments(block.text) },
       ),
     };
   if (isLegacyPostDocumentV2(value)) return migrateLegacyPostDocumentV2(value);
@@ -784,7 +833,8 @@ export function savePostDocument(
   }
 }
 
-export type { HeadingBlock, ParagraphBlock, PostBlock, PostDocument, PostDocumentRow, PostRow };
+export type { PostBlock, PostDocument, Segment } from "#lib/blocks";
+export type { PostDocumentRow, PostRow };
 
 export type AiClient = {
   id: string;
@@ -959,6 +1009,50 @@ export function saveAiRoute(input: Omit<AiRoute, "id">, id: string = randomUUID(
 export function deleteAiRoute(id: string): boolean {
   const result = getDb().prepare("DELETE FROM ai_routes WHERE id = ?").run(id);
   return Number(result.changes) === 1;
+}
+
+export type AiRemovalImpact = {
+  routeIds: string[];
+  articles: { id: number; title: string }[];
+  globalRoute: boolean;
+};
+
+function removalImpactForRoutes(routeIds: string[]): AiRemovalImpact {
+  if (routeIds.length === 0) return { routeIds: [], articles: [], globalRoute: false };
+  const placeholders = routeIds.map(() => "?").join(",");
+  const articles = getDb()
+    .prepare(
+      `SELECT p.id, p.title FROM post_ai_settings s JOIN posts p ON p.id = s.post_id
+       WHERE s.route_id IN (${placeholders}) ORDER BY p.id`,
+    )
+    .all(...routeIds) as { id: number; title: string }[];
+  const globalRouteId = getGlobalAiSettings().routeId;
+  return {
+    routeIds,
+    articles,
+    globalRoute: globalRouteId !== null && routeIds.includes(globalRouteId),
+  };
+}
+
+export function listPostRouteIds(): (string | null)[] {
+  return (
+    getDb().prepare("SELECT route_id FROM post_ai_settings ORDER BY post_id").all() as {
+      route_id: string | null;
+    }[]
+  ).map((row) => row.route_id);
+}
+
+export function getRouteRemovalImpact(routeId: string): AiRemovalImpact | null {
+  if (!listAiRoutes().some((route) => route.id === routeId)) return null;
+  return removalImpactForRoutes([routeId]);
+}
+
+export function getClientRemovalImpact(clientId: string): AiRemovalImpact | null {
+  if (!listAiClients().some((client) => client.id === clientId)) return null;
+  const routeIds = listAiRoutes()
+    .filter((route) => route.clientId === clientId)
+    .map((route) => route.id);
+  return removalImpactForRoutes(routeIds);
 }
 
 export function getGlobalAiSettings(): GlobalAiSettings {

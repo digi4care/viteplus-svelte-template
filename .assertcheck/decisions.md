@@ -5,3 +5,5 @@
 - src/lib/server/acp-discovery.ts modelNames silent-exit, silent-ternary — malformed or unsupported peer-advertised model entries are excluded and leave model selection on the explicit unverified free-text fallback.
 - src/lib/server/acp-discovery.ts discoverRoute silent-skip — unrelated ACP notifications and malformed stdout lines are ignored while the request waits for its matching response or times out as unverified.
 - src/routes/posts/[postId=integer]/proposal/accept/+server.test.svelte.ts createPostWithText unguarded-env — test setup assigns a fresh temporary database directory before calling the database API.
+- src/lib/last-article.ts readStoredLastArticleId swallowed-catch — localStorage may be unavailable; the documented contract is a null fallback to a new draft.
+- src/lib/last-article.ts rememberLastArticleId swallowed-catch — localStorage may be unavailable; remembering the last article is best-effort and navigation falls back to a new draft.

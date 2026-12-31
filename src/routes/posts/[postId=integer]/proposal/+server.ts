@@ -1,16 +1,13 @@
 import { error, json } from "@sveltejs/kit";
-import { ProposalService, ProposalServiceError } from "#lib/server/ai/proposal-service";
-import { createAcpProposalWriter } from "#lib/server/ai/proposal-writer";
+import { ProposalServiceError } from "#lib/server/ai/proposal-service";
+import { generateProposalForPost } from "#lib/server/ai/proposal-generation";
 import type { RequestHandler } from "./$types";
-
-const proposalService = new ProposalService({
-  writer: createAcpProposalWriter(),
-});
 
 type ProposalRequestBody = {
   version?: unknown;
   instruction?: unknown;
   selectedBlockIds?: unknown;
+  scope?: unknown;
 };
 
 export const POST: RequestHandler = async ({ params, request }) => {
@@ -33,11 +30,15 @@ export const POST: RequestHandler = async ({ params, request }) => {
   const body = payload as ProposalRequestBody;
 
   try {
-    const result = await proposalService.generateProposal({
-      postId,
+    const result = await generateProposalForPost(postId, {
       version: body.version as number,
       instruction: body.instruction as string,
-      selectedBlockIds: body.selectedBlockIds as string[],
+      ...(Array.isArray(body.scope)
+        ? {
+            scope:
+              body.scope as unknown as import("#lib/components/editor/passage-scope").PassageRange[],
+          }
+        : { selectedBlockIds: body.selectedBlockIds as string[] }),
     });
 
     return json(result);

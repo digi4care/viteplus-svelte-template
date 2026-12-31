@@ -40,11 +40,11 @@ test("note survives block text changes and moves, then disappears when block is 
   const blockA = current.document.blocks[0];
   expect(blockA).toBeDefined();
   if (!blockA) throw new Error("Initial block unavailable for note anchor test");
-  const blockB = { type: "paragraph", id: "block-b", text: "second" } as const;
+  const blockB = { type: "paragraph", id: "block-b", segments: [{ text: "second" }] } as const;
   savePostNote(postId, blockA.id, "Writer-owned note");
   const changed = {
-    version: 4 as const,
-    blocks: [{ ...blockA, text: "edited text" }, blockB],
+    version: 5 as const,
+    blocks: [{ ...blockA, segments: [{ text: "edited text" }] }, blockB],
   };
   expect(
     savePostDocument(postId, current.version, changed)?.document.blocks.map((block) => block.id),
@@ -56,8 +56,8 @@ test("note survives block text changes and moves, then disappears when block is 
   if (!moved) throw new Error("Moved document unavailable");
   expect(
     savePostDocument(postId, moved.version, {
-      version: 4,
-      blocks: [blockB, { ...blockA, text: "edited text" }],
+      version: 5,
+      blocks: [blockB, { ...blockA, segments: [{ text: "edited text" }] }],
     }),
   ).not.toBeNull();
   expect(getPostNote(postId, blockA.id)?.text).toBe("Writer-owned note");
@@ -65,7 +65,7 @@ test("note survives block text changes and moves, then disappears when block is 
   const deleting = getPostDocument(postId);
   expect(deleting).not.toBeNull();
   if (!deleting) throw new Error("Document unavailable before block deletion");
-  savePostDocument(postId, deleting.version, { version: 4, blocks: [blockB] });
+  savePostDocument(postId, deleting.version, { version: 5, blocks: [blockB] });
   expect(getPostNote(postId, blockA.id)).toBeNull();
   rmSync(dataDir, { recursive: true, force: true });
 });

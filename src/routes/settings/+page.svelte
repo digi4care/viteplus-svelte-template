@@ -259,13 +259,77 @@
     } satisfies GlobalAiSettings);
   }
 
-  async function removeResource(url: string) {
+  type RemovalImpact = {
+    routeIds: string[];
+    articles: { id: number; title: string }[];
+    globalRoute: boolean;
+  };
+  type PendingRemoval = {
+    kind: "client" | "route";
+    id: string;
+    name: string;
+    impact: RemovalImpact;
+  };
+  let pendingRemoval = $state<PendingRemoval | null>(null);
+
+  const TONE_PRESETS = [
+    {
+      label: "Warm",
+      tone: "Warm and encouraging",
+      guidelines: "Use plain language and concrete examples.",
+    },
+    {
+      label: "Direct",
+      tone: "Direct and concise",
+      guidelines: "Prefer short sentences; cut filler and hedging.",
+    },
+    {
+      label: "Formal",
+      tone: "Formal and precise",
+      guidelines: "Use complete sentences; avoid contractions and slang.",
+    },
+    {
+      label: "Playful",
+      tone: "Playful and light",
+      guidelines: "Light humour where it fits; keep claims accurate.",
+    },
+  ] as const;
+
+  async function requestRemoval(kind: "client" | "route", id: string, name: string) {
+    try {
+      const response = await fetch(
+        `/api/${kind === "client" ? "clients" : "routes"}/${encodeURIComponent(id)}/impact`,
+      );
+      if (!response.ok) throw new Error("Removal impact could not be loaded.");
+      const impact = (await response.json()) as RemovalImpact;
+      pendingRemoval = { kind, id, name, impact };
+    } catch (cause) {
+      status = cause instanceof Error ? cause.message : "Removal impact could not be loaded.";
+    }
+  }
+
+  async function confirmRemoval() {
+    if (!pendingRemoval) return;
+    const { kind, id } = pendingRemoval;
+    pendingRemoval = null;
     invalidateVerification();
     busy = true;
     status = "Removing…";
     try {
-      const response = await fetch(url, { method: "DELETE" });
-      if (!response.ok) throw new Error("Resource could not be removed.");
+      const response = await fetch(
+        `/api/${kind === "client" ? "clients" : "routes"}/${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        },
+      );
+      if (!response.ok) {
+        const result: unknown = await response.json().catch(() => null);
+        const detail =
+          typeof result === "object" && result !== null && "message" in result
+            ? String(result.message)
+            : "Resource could not be removed.";
+        throw new Error(detail);
+      }
       status = "Removed.";
       await invalidateAll();
     } catch (cause) {
@@ -284,9 +348,9 @@
     <h2>Settings</h2>
     <p class="mt-2 max-w-2xl text-sm leading-6 text-ink-muted">
       Configure ACP client definitions, routes, and writing defaults. Client and route invocation
-      fields are stored separately; no merge behavior is applied here. Proposal generation still
-      uses the existing default <code class="rounded bg-paper-warm px-1">omp</code> invocation and is
-      not changed by these selections.
+      fields are stored separately; no merge behavior is applied here. Proposal generation uses the
+      effective route (per-article override, then global default, then the default route) with its
+      own command, arguments and environment.
     </p>
     <p class="mt-3 rounded-lg border border-line bg-paper-warm p-3 text-sm text-ink-muted">
       <strong class="text-ink">Verify a route to discover live capabilities.</strong> Peers that do not
@@ -295,6 +359,64 @@
   </header>
 
   <p class="text-sm text-ink-muted" role="status" aria-live="polite">{status}</p>
+
+  {#if pendingRemoval}
+    <div
+      class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4"
+      onclick={() => (pendingRemoval = null)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Remove ${pendingRemoval.kind} ${pendingRemoval.name}`}
+        class="mt-16 flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-paper p-5"
+        onclick={(event) => event.stopPropagation()}
+      >
+        <h3 class="text-lg font-semibold text-ink">
+          Remove {pendingRemoval.kind} “{pendingRemoval.name}”?
+        </h3>
+        {#if pendingRemoval.impact.routeIds.length === 0}
+          <p class="text-sm text-ink-muted">No routes or articles are affected.</p>
+        {:else}
+          <p class="text-sm text-ink-muted">
+            {pendingRemoval.impact.routeIds.length} route{pendingRemoval.impact.routeIds.length ===
+            1
+              ? ""
+              : "s"} will be removed.
+          </p>
+        {/if}
+        {#if pendingRemoval.impact.globalRoute}
+          <p class="text-sm text-ink-muted">The global default route will be cleared.</p>
+        {/if}
+        {#if pendingRemoval.impact.articles.length > 0}
+          <p class="text-sm text-ink-muted">
+            {pendingRemoval.impact.articles.length} article{pendingRemoval.impact.articles
+              .length === 1
+              ? ""
+              : "s"} will fall back to the global default:
+          </p>
+          <ul class="list-disc pl-5 text-sm text-ink">
+            {#each pendingRemoval.impact.articles as article (article.id)}<li>
+                {article.title}
+              </li>{/each}
+          </ul>
+        {/if}
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="min-h-10 rounded-md bg-accent px-4 font-semibold text-paper"
+            disabled={busy}
+            onclick={confirmRemoval}>Remove</button
+          >
+          <button
+            type="button"
+            class="min-h-10 rounded-md border border-line px-4 text-ink"
+            onclick={() => (pendingRemoval = null)}>Cancel</button
+          >
+        </div>
+      </div>
+    </div>
+  {/if}
 
   <section class="grid gap-6" aria-label="ACP clients and routes">
     <article class="settings-card rounded-xl border border-line bg-paper p-5">
@@ -318,8 +440,7 @@
               ><button
                 class="min-h-10 rounded-md border border-line px-3 text-sm text-danger"
                 disabled={busy}
-                onclick={() => removeResource(`/api/clients/${encodeURIComponent(client.id)}`)}
-                >Remove</button
+                onclick={() => requestRemoval("client", client.id, client.name)}>Remove</button
               >
             </div>
           </li>
@@ -387,8 +508,7 @@
               ><button
                 class="min-h-10 rounded-md border border-line px-3 text-sm text-danger"
                 disabled={busy}
-                onclick={() => removeResource(`/api/routes/${encodeURIComponent(route.id)}`)}
-                >Remove</button
+                onclick={() => requestRemoval("route", route.id, route.name)}>Remove</button
               >
             </div>
             <p class="w-full text-sm text-ink-muted" role="status" aria-live="polite">
@@ -537,6 +657,18 @@
       Saved defaults for tone, guidance, route and model settings.
     </p>
     <form class="mt-5 grid gap-4 md:grid-cols-2" onsubmit={saveGlobals}>
+      <div class="flex flex-wrap items-center gap-2 md:col-span-2">
+        <span class="text-sm text-ink">Tone presets:</span>
+        {#each TONE_PRESETS as preset (preset.label)}
+          <button
+            type="button"
+            class="min-h-9 rounded-md border border-line px-3 text-sm text-ink"
+            onclick={() => {
+              globalTone = preset.tone;
+              globalGuidelines = preset.guidelines;
+            }}>{preset.label}</button
+          >{/each}
+      </div>
       <label class="grid gap-1 text-sm text-ink"
         >Tone<textarea
           class="min-h-20 rounded-md border border-line-strong bg-paper p-3"

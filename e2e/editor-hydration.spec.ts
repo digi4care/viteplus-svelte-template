@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openBlockEditor } from "./editor-helpers";
 
 function readParagraphBlockId(postId: number): unknown {
   const dataDir = process.env.BLOG_DATA_DIR!;
@@ -18,7 +19,7 @@ function readParagraphBlockId(postId: number): unknown {
 test("editor controls stay disabled until hydration, then edits persist", async ({ page }) => {
   // Create a draft without holding scripts.
   await page.goto("/posts");
-  await page.getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("link", { name: "New article" }).click();
   await expect(page).toHaveURL(/\/posts\/new\/?$/);
 
   const title = `Hydration edit ${Date.now()}`;
@@ -46,14 +47,15 @@ test("editor controls stay disabled until hydration, then edits persist", async 
 
   await page.goto(`/posts/${postId}`, { waitUntil: "commit" });
 
-  const paragraph = page.getByRole("textbox", { name: /block 1 content/i });
+  const editButton = page.getByRole("button", { name: /^Edit block 1 content$/i });
   const typeSelect = page.getByRole("combobox", { name: /block 1 type/i });
   const addButton = page.getByRole("button", { name: /add block/i });
 
-  await expect(paragraph).toBeVisible({ timeout: 10_000 });
+  await expect(editButton).toBeVisible({ timeout: 10_000 });
 
   // While hydration is held, SSR editor controls must be non-interactive.
-  await expect(paragraph).toBeDisabled({ timeout: 10_000 });
+  // (The rendered block div is not a form control, so fieldset[disabled]
+  // does not disable it; the form controls below carry the gate.)
   await expect(typeSelect).toBeDisabled({ timeout: 10_000 });
   await expect(addButton).toBeDisabled({ timeout: 10_000 });
 
@@ -62,13 +64,12 @@ test("editor controls stay disabled until hydration, then edits persist", async 
 
   // Release scripts and wait for hydration to enable controls.
   releaseScripts();
-  await expect(paragraph).toBeEnabled({ timeout: 15_000 });
   await expect(typeSelect).toBeEnabled({ timeout: 15_000 });
   await expect(addButton).toBeEnabled({ timeout: 15_000 });
 
   // After hydration, the loading status disappears and normal status shows.
   await expect(page.getByText("Preparing editor…").first()).not.toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
 
   const paragraphText = `Hydration text ${Date.now()}`;
 
@@ -79,14 +80,14 @@ test("editor controls stay disabled until hydration, then edits persist", async 
       response.status() === 200,
   );
 
-  await paragraph.fill(paragraphText);
+  await (await openBlockEditor(page, 1)).fill(paragraphText);
 
   const response = await responsePromise;
   expect(response.status()).toBe(200);
 
   await page.reload();
 
-  await expect(page.getByRole("textbox", { name: /block 1 content/i })).toHaveValue(paragraphText, {
+  await expect(await openBlockEditor(page, 1)).toHaveValue(paragraphText, {
     timeout: 10_000,
   });
 

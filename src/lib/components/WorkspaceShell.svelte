@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ThemeController from "#lib/components/ThemeController.svelte";
+  import { readStoredLastArticleId, resolveEditorHref } from "#lib/last-article";
   import type { Snippet } from "svelte";
 
   interface Props {
@@ -11,6 +12,7 @@
   let { pathname, children }: Props = $props();
   let isCollapsed = $state(false);
   let isDrawerOpen = $state(false);
+  let editorHref = $state("/posts/new");
 
   const isHome = $derived(pathname === "/");
   const isEditor = $derived(pathname === "/posts/new" || /^\/posts\/\d+/.test(pathname));
@@ -29,6 +31,7 @@
   }
 
   onMount(() => {
+    editorHref = resolveEditorHref(readStoredLastArticleId());
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
   });
@@ -88,7 +91,7 @@
         </a>
         <a
           class="workspace-nav-link"
-          href="/posts"
+          href={editorHref}
           aria-current={isEditor ? "page" : undefined}
           onclick={closeDrawer}
         >

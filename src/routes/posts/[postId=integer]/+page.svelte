@@ -16,7 +16,12 @@
     SensorDescriptor,
   } from "@horuse/svelte-dnd";
   import type { PageProps } from "./$types";
-  import { toggleEditorDrawer } from "#lib/components/editor/editor-panels";
+  import {
+    drawerFocusTarget,
+    toggleEditorDrawer,
+    type EditorDrawer,
+  } from "#lib/components/editor/editor-panels";
+  import { rememberLastArticleId } from "#lib/last-article";
   import { moveCommandMenu } from "#lib/components/editor/command-menu";
   import {
     clearedReviewState,
@@ -25,25 +30,22 @@
     selectedReviewBlocks,
   } from "#lib/components/editor/review-scope";
 
-  type ParagraphBlock = {
-    type: "paragraph";
-    id: string;
-    text: string;
-  };
-
-  type HeadingBlock = { type: "heading"; id: string; level: 1 | 2 | 3 | 4 | 5 | 6; text: string };
-  type PostBlock =
-    | ParagraphBlock
-    | HeadingBlock
-    | { type: "quote" | "code"; id: string; text: string }
-    | { type: "list" | "ordered-list"; id: string; items: string[] }
-    | { type: "task-list"; id: string; items: { text: string; checked: boolean }[] }
-    | { type: "divider"; id: string };
-
-  type PostDocument = {
-    version: 4;
-    blocks: PostBlock[];
-  };
+  import type { PostBlock, PostDocument, Segment } from "#lib/blocks";
+  import { segmentText } from "#lib/blocks";
+  import { blockPlainText, parseInline, serializeMarkdown, serializeSegments } from "#lib/markdown";
+  import {
+    applyInlineMark,
+    blockSourceText,
+    type InlineMarkApplication,
+  } from "#lib/components/editor/inline-marks";
+  import {
+    isScopeStale,
+    isValidPassageRange,
+    markdownSelectionToPlain,
+    passageText,
+    scopeFingerprint,
+    type PassageRange,
+  } from "#lib/components/editor/passage-scope";
 
   const insertCommands = [
     { type: "paragraph", label: "Paragraph" },
@@ -53,6 +55,8 @@
     { type: "ordered-list", label: "Ordered list" },
     { type: "task-list", label: "Task list" },
     { type: "code", label: "Code" },
+    { type: "table", label: "Table" },
+    { type: "image", label: "Image" },
     { type: "divider", label: "Divider" },
   ] as const;
 
@@ -78,6 +82,7 @@
     instruction: string;
     selectedBlockIds: string[];
     changes: ProposalChange[];
+    scope?: PassageRange[];
   };
 
   let { data }: PageProps = $props();
@@ -85,6 +90,11 @@
     Object.fromEntries(data.notes.map((note) => [note.blockId, note])),
   );
   let notesByBlock = $state<Record<string, PostNote>>(initialNotes);
+  let orphanNotes = $derived(
+    Object.values(notesByBlock).filter(
+      (note) => !blocks.some((block) => block.id === note.blockId),
+    ),
+  );
   let noteModalBlockId = $state<string | null>(null);
   let noteDraft = $state("");
   let noteSavedDraft = $state("");
@@ -157,6 +167,76 @@
   let toneModalInput: HTMLTextAreaElement | undefined = $state();
   let aiSettingsStatus = $state("");
   let savingAiSettings = $state(false);
+
+  const TONE_PRESETS = [
+    {
+      label: "Warm",
+      tone: "Warm and encouraging",
+      guidelines: "Use plain language and concrete examples.",
+    },
+    {
+      label: "Direct",
+      tone: "Direct and concise",
+      guidelines: "Prefer short sentences; cut filler and hedging.",
+    },
+    {
+      label: "Formal",
+      tone: "Formal and precise",
+      guidelines: "Use complete sentences; avoid contractions and slang.",
+    },
+    {
+      label: "Playful",
+      tone: "Playful and light",
+      guidelines: "Light humour where it fits; keep claims accurate.",
+    },
+  ] as const;
+
+  type InspectorVerification =
+    | { status: "pending" }
+    | { status: "verified"; models: string[]; thinking: string[] }
+    | { status: "unverified"; message: string };
+  let inspectorVerification = $state<InspectorVerification | undefined>(undefined);
+  let inspectorVerificationRouteId = $state<string | null>(null);
+
+  async function verifyInspectorRoute() {
+    if (!aiRouteId) return;
+    inspectorVerificationRouteId = aiRouteId;
+    inspectorVerification = { status: "pending" };
+    try {
+      const response = await fetch(`/api/routes/${encodeURIComponent(aiRouteId)}/verify`, {
+        method: "POST",
+      });
+      const result: unknown = await response.json();
+      if (inspectorVerificationRouteId !== aiRouteId) return;
+      if (!response.ok || typeof result !== "object" || result === null || !("status" in result)) {
+        throw new Error("ACP discovery could not be completed.");
+      }
+      if (result.status === "verified") {
+        inspectorVerification = {
+          status: "verified",
+          models: Array.isArray(result.models)
+            ? result.models.filter((model): model is string => typeof model === "string")
+            : [],
+          thinking: Array.isArray(result.thinking)
+            ? result.thinking.filter((level): level is string => typeof level === "string")
+            : [],
+        };
+      } else {
+        inspectorVerification = {
+          status: "unverified",
+          message:
+            typeof result.message === "string" ? result.message : "Peer did not answer discovery.",
+        };
+      }
+    } catch (cause) {
+      if (inspectorVerificationRouteId === aiRouteId) {
+        inspectorVerification = {
+          status: "unverified",
+          message: cause instanceof Error ? cause.message : "ACP discovery failed.",
+        };
+      }
+    }
+  }
 
   function handleToneModalKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
@@ -431,6 +511,35 @@
   let saveQueued = $state(false);
   let openActionsBlockId = $state<string | null>(null);
   let blockActionsOpener: HTMLButtonElement | null = null;
+  let editingBlockId = $state<string | null>(null);
+  let linkUrlDraft = $state("");
+  let passageScope = $state<PassageRange[] | null>(null);
+  let passageScopeFingerprint = $state<string | null>(null);
+  let selectionBar = $state<{ blockIndex: number; top: number; left: number } | null>(null);
+  let emojiPickerOpen = $state(false);
+  let assistantModalOpen = $state(false);
+  let assistantTextarea: HTMLTextAreaElement | undefined = $state();
+
+  const EMOJIS = ["😀", "😊", "👍", "💡", "✅", "⚠️", "❤️", "🔥", "📝", "🚀"] as const;
+
+  const scopeIsStale = $derived(
+    passageScope !== null &&
+      passageScopeFingerprint !== null &&
+      isScopeStale(passageScopeFingerprint, blocks, passageScope, version),
+  );
+  const canGenerateFromScope = $derived(
+    editorReady &&
+      !generatingProposal &&
+      !acceptingProposal &&
+      proposal === null &&
+      passageScope !== null &&
+      !scopeIsStale &&
+      instruction.trim().length > 0 &&
+      !hasUnsavedChanges &&
+      !saveInFlight &&
+      !saveQueued &&
+      status === "Saved",
+  );
   let insertMenuOpen = $state(false);
   let insertMenuIndex = $state(0);
   let insertMenuOpener: HTMLButtonElement | null = null;
@@ -440,13 +549,69 @@
   let pendingDeleteBlockId = $state<string | null>(null);
   let overviewTab = $state<"insert" | "list" | "outline">("insert");
   let inspectorTab = $state<"page" | "block">("page");
-  let openDrawer = $state<"overview" | "inspector" | null>(null);
+  let openDrawer = $state<EditorDrawer | null>(null);
   let editorOptionsOpen = $state(false);
   let clipboardStatus = $state("");
+  let drawerOpener: HTMLButtonElement | null = null;
+  let overviewAside: HTMLElement | undefined = $state();
+  let inspectorAside: HTMLElement | undefined = $state();
 
-  function toggleDrawer(drawer: "overview" | "inspector") {
+  function toggleDrawer(drawer: EditorDrawer, opener?: HTMLButtonElement) {
+    if (opener) drawerOpener = opener;
     openDrawer = toggleEditorDrawer(openDrawer, drawer);
   }
+
+  // Below 1360px the panels are fixed drawers: lock scroll, trap Tab inside
+  // the open panel, close on Escape and return focus to the opener.
+  $effect(() => {
+    const drawer = openDrawer;
+    if (!drawer || typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 1359px)");
+    if (!media.matches) return;
+    const panel = drawer === "overview" ? overviewAside : inspectorAside;
+    if (!panel) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusables = () =>
+      [
+        ...panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((element) => element.offsetParent !== null || element === document.activeElement);
+    const first = focusables()[0];
+    first?.focus();
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        openDrawer = null;
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const list = focusables();
+      if (list.length === 0) return;
+      const activeIndex = list.indexOf(document.activeElement as HTMLElement);
+      if (activeIndex === -1) {
+        event.preventDefault();
+        list[event.shiftKey ? list.length - 1 : 0]?.focus();
+        return;
+      }
+      const target = drawerFocusTarget(list.length, activeIndex, event.shiftKey);
+      if (target === null) return;
+      event.preventDefault();
+      list[target]?.focus();
+    };
+    const onMediaChange = () => {
+      if (!media.matches) openDrawer = null;
+    };
+    document.addEventListener("keydown", onKeydown);
+    media.addEventListener("change", onMediaChange);
+    return () => {
+      document.removeEventListener("keydown", onKeydown);
+      media.removeEventListener("change", onMediaChange);
+      document.body.style.overflow = previousOverflow;
+      drawerOpener?.focus();
+    };
+  });
 
   function noteUrl(blockId: string): string {
     return `/posts/${initial.postId}/blocks/${encodeURIComponent(blockId)}/note`;
@@ -560,40 +725,11 @@
   }
 
   function blockText(block: PostBlock): string {
-    if (block.type === "divider") return "---";
-    if (block.type === "list" || block.type === "ordered-list") return block.items.join("\n");
-    if (block.type === "task-list") return block.items.map((item) => item.text).join("\n");
-    return block.text;
+    return blockPlainText(block);
   }
 
   function markdownDocument(): string {
-    return blocks
-      .map((block) => {
-        const text = blockText(block);
-        if (block.type === "heading") return `${"#".repeat(block.level)} ${text}`;
-        if (block.type === "quote")
-          return text
-            .split("\n")
-            .map((line) => `> ${line}`)
-            .join("\n");
-        if (block.type === "list")
-          return text
-            .split("\n")
-            .map((line) => `- ${line}`)
-            .join("\n");
-        if (block.type === "ordered-list")
-          return text
-            .split("\n")
-            .map((line, index) => `${index + 1}. ${line}`)
-            .join("\n");
-        if (block.type === "task-list")
-          return block.items
-            .map((item) => `- [${item.checked ? "x" : " "}] ${item.text}`)
-            .join("\n");
-        if (block.type === "code") return `\`\`\`\n${text}\n\`\`\``;
-        return text;
-      })
-      .join("\n\n");
+    return serializeMarkdown(blocks);
   }
 
   function escapeHtml(value: string): string {
@@ -630,8 +766,11 @@
               block.type === "task-list"
             ) {
               const tag = block.type === "ordered-list" ? "ol" : "ul";
-              return `<${tag}>${blockText(block)
-                .split("\n")
+              const items =
+                block.type === "task-list"
+                  ? block.items.map((item) => segmentText(item.text))
+                  : block.items.map(segmentText);
+              return `<${tag}>${items
                 .map((line) => `<li>${escapeHtml(line)}</li>`)
                 .join("")}</${tag}>`;
             }
@@ -665,6 +804,7 @@
 
   onMount(() => {
     editorReady = true;
+    rememberLastArticleId(initial.postId);
   });
 
   function createBlockId(): string {
@@ -696,7 +836,7 @@
 
   function currentDocument(): PostDocument {
     return {
-      version: 4,
+      version: 5,
       blocks: cloneBlocks(blocks),
     };
   }
@@ -792,8 +932,18 @@
             typeof change === "object" &&
             change !== null &&
             typeof (change as ProposalChange).blockId === "string" &&
-            ((change as ProposalChange).type === "paragraph" ||
-              (change as ProposalChange).type === "heading") &&
+            [
+              "paragraph",
+              "heading",
+              "quote",
+              "list",
+              "ordered-list",
+              "task-list",
+              "code",
+              "table",
+              "image",
+              "divider",
+            ].includes((change as ProposalChange).type) &&
             typeof (change as ProposalChange).beforeText === "string" &&
             typeof (change as ProposalChange).afterText === "string",
         )
@@ -803,6 +953,7 @@
           beforeText: change.beforeText,
           afterText: change.afterText,
         })),
+      ...(Array.isArray(value.scope) ? { scope: value.scope as PassageRange[] } : {}),
     };
   }
 
@@ -884,24 +1035,89 @@
     }, 400);
   }
 
+  function startEditing(blockId: string) {
+    if (!editorReady) return;
+    editingBlockId = blockId;
+    requestAnimationFrame(() => document.getElementById(`block-${blockId}-content`)?.focus());
+  }
+
+  function stopEditing() {
+    editingBlockId = null;
+  }
+
+  function applyMarkToBlock(index: number, mark: InlineMarkApplication) {
+    if (!editorReady) return;
+    const block = blocks[index];
+    assert.notNil(block, "Mark editing must refer to an existing block");
+    const textarea = document.getElementById(`block-${block.id}-content`);
+    if (!(textarea instanceof HTMLTextAreaElement)) return;
+    const result = applyInlineMark(
+      textarea.value,
+      textarea.selectionStart,
+      textarea.selectionEnd,
+      mark,
+    );
+    updateBlockText(index, result.value);
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(result.selectionStart, result.selectionEnd);
+    });
+  }
+
+  function handleBlockKeydown(event: KeyboardEvent, index: number, block: PostBlock) {
+    handleSlashKeydown(event, index, block);
+    if (event.key === "Escape" && slashMenuBlockId !== block.id) {
+      event.preventDefault();
+      stopEditing();
+    }
+  }
+
+  function segmentStyle(segment: Segment): string {
+    const parts: string[] = [];
+    if (segment.color) parts.push(`color: ${segment.color}`);
+    if (segment.background) parts.push(`background-color: ${segment.background}`);
+    return parts.join("; ");
+  }
+
+  function headingClass(level: number): string {
+    switch (level) {
+      case 1:
+        return "text-4xl font-semibold tracking-tight";
+      case 2:
+        return "text-3xl font-semibold tracking-tight";
+      case 3:
+        return "text-2xl font-semibold tracking-tight";
+      case 4:
+        return "text-xl font-semibold";
+      case 5:
+        return "text-lg font-semibold";
+      case 6:
+        return "text-base font-semibold";
+      default:
+        throw new Error(`Heading level must be between 1 and 6, got ${level}`);
+    }
+  }
+
   function updateBlockText(index: number, value: string) {
     if (!editorReady) return;
     blocks = blocks.map((block, blockIndex) =>
       blockIndex !== index
         ? block
         : block.type === "list" || block.type === "ordered-list"
-          ? { ...block, items: value.split("\n") }
+          ? { ...block, items: value.split("\n").map((line) => parseInline(line)) }
           : block.type === "task-list"
             ? {
                 ...block,
                 items: value.split("\n").map((text, itemIndex) => ({
-                  text,
+                  text: parseInline(text),
                   checked: block.items[itemIndex]?.checked ?? false,
                 })),
               }
-            : block.type === "divider"
+            : block.type === "divider" || block.type === "table" || block.type === "image"
               ? block
-              : { ...block, text: value },
+              : block.type === "code"
+                ? { ...block, text: value }
+                : { ...block, segments: parseInline(value) },
     );
     scheduleSave();
   }
@@ -917,6 +1133,8 @@
         "ordered-list",
         "task-list",
         "code",
+        "table",
+        "image",
         "divider",
       ].includes(value)
     )
@@ -924,21 +1142,39 @@
     blocks = blocks.map((block, blockIndex) => {
       if (blockIndex !== index) return block;
       const text = blockText(block);
+      const source = blockSourceText(block);
       const id = block.id;
-      if (value === "heading") return { type: value, id, level: 2, text };
+      if (value === "heading") return { type: value, id, level: 2, segments: parseInline(source) };
       if (value === "list" || value === "ordered-list")
-        return { type: value, id, items: text ? text.split("\n") : [""] };
-      if (value === "task-list") return { type: value, id, items: [{ text, checked: false }] };
+        return {
+          type: value,
+          id,
+          items: source ? source.split("\n").map((line) => parseInline(line)) : [[]],
+        };
+      if (value === "task-list")
+        return { type: value, id, items: [{ text: parseInline(source), checked: false }] };
+      if (value === "table")
+        return {
+          type: "table",
+          id,
+          header: [parseInline(source)],
+          rows: [[[parseInline("")]]],
+        };
+      if (value === "image") return { type: "image", id, alt: text, url: "" };
       if (value === "divider") return { type: value, id };
-      return { type: value, id, text };
+      if (value === "code") return { type: "code", id, text: source };
+      return { type: value, id, segments: parseInline(source) };
     });
     scheduleSave();
   }
 
   function addBlock() {
     if (!editorReady) return;
-    blocks = [...blocks, { type: "paragraph", id: createBlockId(), text: "" }];
+    const id = createBlockId();
+    blocks = [...blocks, { type: "paragraph", id, segments: [] }];
+    editingBlockId = id;
     scheduleSave();
+    requestAnimationFrame(() => document.getElementById(`block-${id}-content`)?.focus());
   }
 
   function insertBlock(type: string, afterIndex = blocks.length - 1) {
@@ -946,25 +1182,34 @@
     const id = createBlockId();
     const block: PostBlock =
       type === "heading"
-        ? { type, id, level: 2, text: "" }
+        ? { type, id, level: 2, segments: [] }
         : type === "list" || type === "ordered-list"
-          ? { type, id, items: [""] }
+          ? { type, id, items: [[]] }
           : type === "task-list"
-            ? { type, id, items: [{ text: "", checked: false }] }
+            ? { type, id, items: [{ text: [], checked: false }] }
             : type === "divider"
               ? { type, id }
-              : type === "paragraph" || type === "quote" || type === "code"
-                ? { type, id, text: "" }
-                : (() => {
-                    throw new Error("Unsupported block type");
-                  })();
+              : type === "table"
+                ? { type, id, header: [[]], rows: [[[]]] }
+                : type === "image"
+                  ? { type, id, alt: "", url: "" }
+                  : type === "paragraph" || type === "quote"
+                    ? { type, id, segments: [] }
+                    : type === "code"
+                      ? { type, id, text: "" }
+                      : (() => {
+                          throw new Error("Unsupported block type");
+                        })();
     const updated = [...blocks];
     updated.splice(afterIndex + 1, 0, block);
     blocks = updated;
     scheduleSave();
     insertMenuOpen = false;
     slashMenuBlockId = null;
-    requestAnimationFrame(() => document.getElementById(`block-${id}-content`)?.focus());
+    if (type !== "divider" && type !== "table") {
+      editingBlockId = id;
+      requestAnimationFrame(() => document.getElementById(`block-${id}-content`)?.focus());
+    }
   }
 
   function openBlockActions(blockId: string, opener: HTMLButtonElement) {
@@ -1125,6 +1370,64 @@
     pendingDeleteBlockId = blockId;
   }
 
+  function updateTableCell(
+    blockId: string,
+    rowIndex: number,
+    cellIndex: number,
+    value: string,
+    isHeader: boolean,
+  ) {
+    if (!editorReady) return;
+    blocks = blocks.map((block) =>
+      block.id === blockId && block.type === "table"
+        ? {
+            ...block,
+            header: isHeader
+              ? block.header.map((cell, index) => (index === cellIndex ? parseInline(value) : cell))
+              : block.header,
+            rows: isHeader
+              ? block.rows
+              : block.rows.map((row, index) =>
+                  index === rowIndex
+                    ? row.map((cell, cellIdx) =>
+                        cellIdx === cellIndex ? parseInline(value) : cell,
+                      )
+                    : row,
+                ),
+          }
+        : block,
+    );
+    scheduleSave();
+  }
+
+  function addTableRow(blockId: string) {
+    if (!editorReady) return;
+    blocks = blocks.map((block) =>
+      block.id === blockId && block.type === "table"
+        ? { ...block, rows: [...block.rows, block.header.map(() => [])] }
+        : block,
+    );
+    scheduleSave();
+  }
+
+  function removeTableRow(blockId: string, rowIndex: number) {
+    if (!editorReady) return;
+    blocks = blocks.map((block) =>
+      block.id === blockId && block.type === "table" && block.rows.length > 1
+        ? { ...block, rows: block.rows.filter((_, index) => index !== rowIndex) }
+        : block,
+    );
+    scheduleSave();
+  }
+
+  function updateImageField(blockId: string, field: "alt" | "url", value: string) {
+    if (!editorReady) return;
+    blocks = blocks.map((block) =>
+      block.id === blockId && block.type === "image" ? { ...block, [field]: value } : block,
+    );
+    scheduleSave();
+  }
+
   function cancelDeleteBlock() {
     pendingDeleteBlockId = null;
   }
@@ -1166,18 +1469,21 @@
   }
 
   async function generateProposal() {
-    if (!canGenerateProposal) return;
+    if (!canGenerateProposal && !canGenerateFromScope) return;
 
     generatingProposal = true;
     proposalError = null;
     proposalAcceptConflict = false;
 
     const requestInstruction = instruction.trim();
-    const requestBody = {
-      version,
-      instruction: requestInstruction,
-      selectedBlockIds: [...selectedBlockIds],
-    };
+    const requestBody =
+      passageScope !== null && !scopeIsStale
+        ? { version, instruction: requestInstruction, scope: passageScope }
+        : {
+            version,
+            instruction: requestInstruction,
+            selectedBlockIds: [...selectedBlockIds],
+          };
 
     try {
       const response = await fetch(`/posts/${initial.postId}/proposal`, {
@@ -1233,6 +1539,7 @@
             basedOnVersion: proposal.basedOnVersion,
             selectedBlockIds: proposal.selectedBlockIds,
             changes: proposal.changes,
+            ...(proposal.scope ? { scope: proposal.scope } : {}),
           },
         }),
       });
@@ -1266,6 +1573,90 @@
       const button = node.closest<HTMLElement>('[role="button"]');
       if (button) button.setAttribute("aria-label", label);
     };
+  }
+
+  function sourceSelectionToPlain(
+    block: PostBlock,
+    sourceStart: number,
+    sourceEnd: number,
+  ): { start: number; end: number } | null {
+    if (block.type === "code") return { start: sourceStart, end: sourceEnd };
+    if (block.type === "paragraph" || block.type === "heading" || block.type === "quote") {
+      return markdownSelectionToPlain(block.segments, sourceStart, sourceEnd);
+    }
+    if (block.type === "list" || block.type === "ordered-list") {
+      const combined: Segment[] = [];
+      block.items.forEach((item, itemIndex) => {
+        if (itemIndex > 0) combined.push({ text: "\n" });
+        combined.push(...item);
+      });
+      return markdownSelectionToPlain(combined, sourceStart, sourceEnd);
+    }
+    if (block.type === "task-list") {
+      const combined: Segment[] = [];
+      block.items.forEach((item, itemIndex) => {
+        if (itemIndex > 0) combined.push({ text: "\n" });
+        combined.push(...item.text);
+      });
+      return markdownSelectionToPlain(combined, sourceStart, sourceEnd);
+    }
+    return null;
+  }
+
+  function handleBlockSelection(index: number, event: Event) {
+    if (!editorReady) return;
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLTextAreaElement)) return;
+    const block = blocks[index];
+    assert.notNil(block, "selection block must exist");
+    const mapped = sourceSelectionToPlain(block, target.selectionStart, target.selectionEnd);
+    if (!mapped) {
+      selectionBar = null;
+      emojiPickerOpen = false;
+      return;
+    }
+    const range: PassageRange = {
+      blockId: block.id,
+      start: mapped.start,
+      end: mapped.end,
+    };
+    if (range.start === range.end || !isValidPassageRange(block, range)) {
+      selectionBar = null;
+      emojiPickerOpen = false;
+      return;
+    }
+    passageScope = [range];
+    passageScopeFingerprint = scopeFingerprint(blocks, [range], version);
+    const rect = target.getBoundingClientRect();
+    selectionBar = {
+      blockIndex: index,
+      top: Math.max(8, rect.top - 48),
+      left: Math.min(rect.left, window.innerWidth - 320),
+    };
+  }
+
+  function insertEmojiAtSelection(index: number, emoji: string) {
+    if (!editorReady) return;
+    const block = blocks[index];
+    assert.notNil(block, "emoji block must exist");
+    const textarea = document.getElementById(`block-${block.id}-content`);
+    if (!(textarea instanceof HTMLTextAreaElement)) return;
+    const start = textarea.selectionStart;
+    const value =
+      textarea.value.slice(0, start) + emoji + textarea.value.slice(textarea.selectionEnd);
+    updateBlockText(index, value);
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+    emojiPickerOpen = false;
+  }
+
+  function clearPassageScope() {
+    passageScope = null;
+    passageScopeFingerprint = null;
+    selectionBar = null;
+    emojiPickerOpen = false;
   }
 
   function handleBlockInput(index: number, event: Event) {
@@ -1321,6 +1712,46 @@
   });
 </script>
 
+{#snippet renderedSegments(segments: Segment[])}
+  {#each segments as segment, segmentIndex (segmentIndex)}
+    {#if segment.color || segment.background}
+      <span style={segmentStyle(segment)}>{@render renderedInline(segment)}</span>
+    {:else}
+      {@render renderedInline(segment)}
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet renderedInline(segment: Segment)}
+  {#if segment.link}
+    <a href={segment.link} class="text-accent underline">{@render renderedMark(segment)}</a>
+  {:else}
+    {@render renderedMark(segment)}
+  {/if}
+{/snippet}
+
+{#snippet renderedMark(segment: Segment)}
+  {#if segment.code}
+    <code class="rounded bg-surface px-1 font-mono text-[0.9em]">{segment.text}</code>
+  {:else if segment.bold}
+    <strong>{@render renderedItalic(segment)}</strong>
+  {:else}
+    {@render renderedItalic(segment)}
+  {/if}
+{/snippet}
+
+{#snippet renderedItalic(segment: Segment)}
+  {#if segment.italic}
+    <em>{@render renderedStrike(segment)}</em>
+  {:else}
+    {@render renderedStrike(segment)}
+  {/if}
+{/snippet}
+
+{#snippet renderedStrike(segment: Segment)}
+  {#if segment.strike}<s>{segment.text}</s>{:else}{segment.text}{/if}
+{/snippet}
+
 {#snippet dragGhost({ data }: { data?: Record<string, unknown> })}
   {@const block = data?.block as PostBlock | undefined}
   {@const index = typeof data?.index === "number" ? data.index : 0}
@@ -1360,7 +1791,7 @@
         type="button"
         aria-label="Document Overview"
         aria-expanded={openDrawer === "overview"}
-        onclick={() => toggleDrawer("overview")}>☷</button
+        onclick={(event) => toggleDrawer("overview", event.currentTarget)}>☷</button
       >
     </div>
     <div class="editor-toolbar-title">
@@ -1381,7 +1812,7 @@
         class="editor-copy"
         type="button"
         aria-expanded={openDrawer === "inspector"}
-        onclick={() => toggleDrawer("inspector")}>Settings</button
+        onclick={(event) => toggleDrawer("inspector", event.currentTarget)}>Settings</button
       >
       <div class="editor-options-anchor">
         <button
@@ -1407,13 +1838,13 @@
       class="editor-copy"
       type="button"
       aria-expanded={openDrawer === "overview"}
-      onclick={() => toggleDrawer("overview")}>Document Overview</button
+      onclick={(event) => toggleDrawer("overview", event.currentTarget)}>Document Overview</button
     >
     <button
       class="editor-copy"
       type="button"
       aria-expanded={openDrawer === "inspector"}
-      onclick={() => toggleDrawer("inspector")}>Inspector</button
+      onclick={(event) => toggleDrawer("inspector", event.currentTarget)}>Inspector</button
     >
   </div>
   {#if openDrawer}
@@ -1425,11 +1856,12 @@
   {/if}
   <div class="grid min-h-0 flex-1 gap-4 min-[1360px]:grid-cols-[16rem_minmax(32rem,1fr)_20rem]">
     <aside
+      bind:this={overviewAside}
       class={[
         "z-40 flex flex-col gap-4 rounded-xl border border-border bg-background p-4",
         openDrawer === "overview"
-          ? "fixed inset-y-0 left-0 w-80 overflow-y-auto rounded-none shadow-xl min-[1360px]:static min-[1360px]:w-auto min-[1360px]:rounded-xl min-[1360px]:shadow-none"
-          : "hidden min-[1360px]:flex",
+          ? "fixed inset-y-0 left-0 w-80 overflow-y-auto rounded-none shadow-xl min-[1360px]:static min-[1360px]:sticky min-[1360px]:top-[5.125rem] min-[1360px]:max-h-[calc(100dvh-6.375rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-auto min-[1360px]:rounded-xl min-[1360px]:shadow-none"
+          : "hidden min-[1360px]:flex min-[1360px]:sticky min-[1360px]:top-[5.125rem] min-[1360px]:max-h-[calc(100dvh-6.375rem)] min-[1360px]:overflow-y-auto",
       ]}
       aria-label="Document Overview"
     >
@@ -1523,6 +1955,33 @@
         </div>
       {/if}
 
+      {#if passageScope !== null}
+        <div
+          class="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
+          aria-live="polite"
+        >
+          <span class="font-medium">Passage scope:</span>
+          {#each passageScope as range (range.blockId)}
+            {@const block = blocks.find((candidate) => candidate.id === range.blockId)}
+            <span class="text-text-muted">“{block ? passageText(block, range) : ""}”</span>{/each}
+          {#if scopeIsStale}<span class="text-error">Scope is stale — re-select the passage.</span
+            >{/if}
+          <button
+            type="button"
+            class="rounded-md border border-border px-2 py-1 text-xs text-text hover:bg-background"
+            onclick={clearPassageScope}>Clear scope</button
+          >
+          <button
+            type="button"
+            class="rounded-md border border-border px-2 py-1 text-xs text-text hover:bg-background"
+            onclick={() => {
+              assistantModalOpen = true;
+              requestAnimationFrame(() => assistantTextarea?.focus());
+            }}>Ask AI</button
+          >
+        </div>
+      {/if}
+
       <div class="editor-document-body">
         <div class="flex items-center justify-between gap-4">
           <p class="text-sm font-medium text-text">Body</p>
@@ -1574,6 +2033,14 @@
                         <span class="sr-only">Note attached</span>
                       {/if}
                     </button>
+                    <button
+                      type="button"
+                      class="absolute -left-12 top-12 z-10 inline-flex min-h-8 min-w-8 items-center justify-center rounded-full border border-border bg-background text-base text-text-muted transition-colors hover:border-border-hover hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      aria-label={`Add paragraph below block ${index + 1}`}
+                      onclick={() => insertBlock("paragraph", index)}
+                    >
+                      +
+                    </button>
                     <DndDraggable
                       id={block.id}
                       position={index}
@@ -1608,15 +2075,10 @@
                       class={[
                         "block-content flex flex-col gap-3",
                         { "block-content--heading": block.type === "heading" },
-                        { "border-l-4 border-border pl-4 italic": block.type === "quote" },
-                        { "rounded bg-surface p-3 font-mono": block.type === "code" },
-                        { "list-disc pl-8": block.type === "list" },
-                        { "list-decimal pl-8": block.type === "ordered-list" },
                         {
                           "text-2xl font-semibold tracking-tight":
                             block.type === "heading" && block.level <= 2,
                         },
-                        { "border-t-2 border-border pt-4": block.type === "divider" },
                         { "block-content--drag-source": dndController.draggedItem === block.id },
                         {
                           "border border-accent bg-surface/70 p-2": flaggedBlockIds.includes(
@@ -1734,6 +2196,19 @@
                         </div>
                       </div>
 
+                      {#if notesByBlock[block.id]}
+                        <button
+                          type="button"
+                          class="w-fit max-w-full rounded-lg border-l-4 border-accent bg-surface px-3 py-1.5 text-left text-sm text-text transition-colors hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-accent"
+                          aria-label={`Edit note on block ${index + 1}`}
+                          aria-haspopup="dialog"
+                          onclick={(event) => openNote(block.id, event.currentTarget)}
+                        >
+                          <span class="font-medium">Note:</span>
+                          <span class="text-text-muted">{notesByBlock[block.id].text}</span>
+                        </button>
+                      {/if}
+
                       {#if block.type === "heading"}
                         <label class="text-sm"
                           >Heading level
@@ -1756,51 +2231,308 @@
                           >
                         </label>
                       {/if}
-                      {#if block.type === "task-list"}
-                        {#each block.items as item, taskIndex}<label class="flex items-center gap-2"
-                            ><input
-                              type="checkbox"
-                              checked={item.checked}
-                              onchange={(event) => {
-                                const checked = event.currentTarget.checked;
-                                flaggedBlockIds = flaggedBlockIds.filter((id) => id !== block.id);
-                                blocks = blocks.map((entry) =>
-                                  entry.id === block.id && entry.type === "task-list"
-                                    ? {
-                                        ...entry,
-                                        items: entry.items.map((row, rowIndex) =>
-                                          rowIndex === taskIndex ? { ...row, checked } : row,
-                                        ),
-                                      }
-                                    : entry,
-                                );
-                                scheduleSave();
-                              }}
-                            />{item.text || "Task"}</label
-                          >{/each}
+                      {#if block.type === "task-list" && editingBlockId !== block.id}
+                        <div
+                          role="button"
+                          tabindex="0"
+                          aria-label={`Edit block ${index + 1} content`}
+                          class="paper-block cursor-text rounded-md px-2 py-1 outline-none focus-visible:outline-2 focus-visible:outline-accent"
+                          onclick={() => startEditing(block.id)}
+                          onkeydown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              startEditing(block.id);
+                            }
+                          }}
+                        >
+                          <ul class="flex flex-col gap-1 leading-7">
+                            {#each block.items as item, taskIndex}<li
+                                class="flex items-center gap-2"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={item.checked}
+                                  aria-label={`Task ${taskIndex + 1} complete`}
+                                  onclick={(event) => event.stopPropagation()}
+                                  onchange={(event) => {
+                                    const checked = event.currentTarget.checked;
+                                    flaggedBlockIds = flaggedBlockIds.filter(
+                                      (id) => id !== block.id,
+                                    );
+                                    blocks = blocks.map((entry) =>
+                                      entry.id === block.id && entry.type === "task-list"
+                                        ? {
+                                            ...entry,
+                                            items: entry.items.map((row, rowIndex) =>
+                                              rowIndex === taskIndex ? { ...row, checked } : row,
+                                            ),
+                                          }
+                                        : entry,
+                                    );
+                                    scheduleSave();
+                                  }}
+                                /><span class={item.checked ? "text-text-muted line-through" : ""}
+                                  >{@render renderedSegments(item.text)}</span
+                                >
+                              </li>{/each}
+                          </ul>
+                        </div>
                       {/if}
-                      {#if block.type === "divider"}<hr class="border-border" />{:else}
+                      {#if block.type === "table"}
+                        <div class="overflow-x-auto rounded-lg border border-border">
+                          <table class="w-full border-collapse text-sm">
+                            <thead>
+                              <tr>
+                                {#each block.header as cell, cellIndex (cellIndex)}<th
+                                    class="border-b border-border bg-surface p-2 text-left font-semibold"
+                                    ><input
+                                      type="text"
+                                      class="w-full bg-transparent outline-none"
+                                      aria-label={`Table header cell ${cellIndex + 1}`}
+                                      value={serializeSegments(cell)}
+                                      oninput={(event) =>
+                                        updateTableCell(
+                                          block.id,
+                                          0,
+                                          cellIndex,
+                                          event.currentTarget.value,
+                                          true,
+                                        )}
+                                    /></th
+                                  >{/each}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {#each block.rows as row, rowIndex (rowIndex)}<tr>
+                                  {#each row as cell, cellIndex (cellIndex)}<td
+                                      class="border-b border-border p-2"
+                                      ><input
+                                        type="text"
+                                        class="w-full bg-transparent outline-none"
+                                        aria-label={`Table row ${rowIndex + 1} cell ${cellIndex + 1}`}
+                                        value={serializeSegments(cell)}
+                                        oninput={(event) =>
+                                          updateTableCell(
+                                            block.id,
+                                            rowIndex,
+                                            cellIndex,
+                                            event.currentTarget.value,
+                                            false,
+                                          )}
+                                      /></td
+                                    >{/each}
+                                  <td class="border-b border-border p-2"
+                                    ><button
+                                      type="button"
+                                      class="text-xs text-error"
+                                      disabled={block.rows.length <= 1}
+                                      onclick={() => removeTableRow(block.id, rowIndex)}
+                                      >Remove row</button
+                                    ></td
+                                  >
+                                </tr>{/each}
+                            </tbody>
+                          </table>
+                        </div>
+                        <button
+                          type="button"
+                          class="mt-2 inline-flex min-h-10 items-center rounded-lg border border-border px-3 py-2 text-sm font-medium text-text transition-colors hover:border-border-hover hover:bg-surface"
+                          onclick={() => addTableRow(block.id)}>Add row</button
+                        >
+                      {:else if block.type === "image" && editingBlockId !== block.id}
+                        <div
+                          role="button"
+                          tabindex="0"
+                          aria-label={`Edit block ${index + 1} content`}
+                          class="paper-block cursor-text rounded-lg border border-dashed border-border bg-surface/50 p-4 text-sm outline-none focus-visible:outline-2 focus-visible:outline-accent"
+                          onclick={() => startEditing(block.id)}
+                          onkeydown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              startEditing(block.id);
+                            }
+                          }}
+                        >
+                          <p class="font-medium">{block.alt || "Image"}</p>
+                          <p class="text-text-muted">{block.url || "No URL set"}</p>
+                        </div>
+                      {:else if block.type === "image"}
+                        <div class="flex flex-col gap-2">
+                          <label class="grid gap-1 text-xs text-text-muted"
+                            >Alt text<input
+                              type="text"
+                              class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+                              value={block.alt}
+                              oninput={(event) =>
+                                updateImageField(block.id, "alt", event.currentTarget.value)}
+                            /></label
+                          >
+                          <label class="grid gap-1 text-xs text-text-muted"
+                            >Image URL<input
+                              type="url"
+                              class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+                              value={block.url}
+                              oninput={(event) =>
+                                updateImageField(block.id, "url", event.currentTarget.value)}
+                            /></label
+                          >
+                          <button
+                            type="button"
+                            class="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-3 py-2 text-sm font-medium text-text transition-colors hover:border-border-hover hover:bg-surface"
+                            onclick={stopEditing}>Done</button
+                          >
+                        </div>
+                      {:else if block.type === "divider"}<hr
+                          class="border-border"
+                        />{:else if editingBlockId !== block.id}
+                        <div
+                          role="button"
+                          tabindex="0"
+                          aria-label={`Edit block ${index + 1} content`}
+                          class="paper-block cursor-text rounded-md px-2 py-1 outline-none focus-visible:outline-2 focus-visible:outline-accent"
+                          onclick={() => startEditing(block.id)}
+                          onkeydown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              startEditing(block.id);
+                            }
+                          }}
+                        >
+                          {#if block.type === "heading"}
+                            <svelte:element
+                              this={`h${block.level}`}
+                              class={headingClass(block.level)}
+                              >{#if blockPlainText(block).trim() === ""}<span
+                                  class="text-text-muted italic">Click to write…</span
+                                >{:else}{@render renderedSegments(
+                                  block.segments,
+                                )}{/if}</svelte:element
+                            >
+                          {:else if block.type === "quote"}
+                            <blockquote class="border-l-4 border-border pl-4 italic leading-7">
+                              {#if blockPlainText(block).trim() === ""}<span class="text-text-muted"
+                                  >Click to write…</span
+                                >{:else}{@render renderedSegments(block.segments)}{/if}
+                            </blockquote>
+                          {:else if block.type === "list"}
+                            <ul class="list-disc pl-6 leading-7">
+                              {#each block.items as item, itemIndex (itemIndex)}<li>
+                                  {@render renderedSegments(item)}
+                                </li>{/each}
+                            </ul>
+                          {:else if block.type === "ordered-list"}
+                            <ol class="list-decimal pl-6 leading-7">
+                              {#each block.items as item, itemIndex (itemIndex)}<li>
+                                  {@render renderedSegments(item)}
+                                </li>{/each}
+                            </ol>
+                          {:else if block.type === "code"}
+                            <pre
+                              class="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-sm"><code
+                                >{block.text || "Code block — click to edit"}</code
+                              ></pre>
+                          {:else if blockPlainText(block).trim() === ""}
+                            <span class="text-text-muted italic">Click to write…</span>
+                          {:else}
+                            <p class="leading-7">{@render renderedSegments(block.segments)}</p>
+                          {/if}
+                        </div>
+                      {:else}
                         <label for={`block-${block.id}-content`} class="sr-only">
                           {`Block ${index + 1} content`}
                         </label>
+                        <div
+                          class="flex flex-wrap items-center gap-1"
+                          role="toolbar"
+                          aria-label={`Inline formatting for block ${index + 1}`}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Bold"
+                            class="min-h-8 rounded-md border border-border px-2 text-sm font-bold text-text hover:bg-surface"
+                            onclick={() => applyMarkToBlock(index, { kind: "bold" })}>B</button
+                          >
+                          <button
+                            type="button"
+                            aria-label="Italic"
+                            class="min-h-8 rounded-md border border-border px-2 text-sm italic text-text hover:bg-surface"
+                            onclick={() => applyMarkToBlock(index, { kind: "italic" })}>I</button
+                          >
+                          <button
+                            type="button"
+                            aria-label="Strikethrough"
+                            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+                            onclick={() => applyMarkToBlock(index, { kind: "strike" })}
+                            ><s>S</s></button
+                          >
+                          <button
+                            type="button"
+                            aria-label="Inline code"
+                            class="min-h-8 rounded-md border border-border px-2 font-mono text-sm text-text hover:bg-surface"
+                            onclick={() => applyMarkToBlock(index, { kind: "code" })}>code</button
+                          >
+                          <input
+                            type="url"
+                            aria-label="Link URL"
+                            bind:value={linkUrlDraft}
+                            placeholder="https://…"
+                            class="min-h-8 rounded-md border border-border bg-background px-2 text-sm text-text"
+                          />
+                          <button
+                            type="button"
+                            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+                            onclick={() => {
+                              if (linkUrlDraft.trim())
+                                applyMarkToBlock(index, {
+                                  kind: "link",
+                                  value: linkUrlDraft.trim(),
+                                });
+                            }}>Link</button
+                          >
+                          <select
+                            aria-label="Text colour"
+                            class="min-h-8 rounded-md border border-border bg-background px-2 text-sm text-text"
+                            onchange={(event) => {
+                              const value = event.currentTarget.value;
+                              event.currentTarget.value = "";
+                              if (value) applyMarkToBlock(index, { kind: "color", value });
+                            }}
+                            ><option value="">Colour</option><option value="#b91c1c">Red</option
+                            ><option value="#15803d">Green</option><option value="#1d4ed8"
+                              >Blue</option
+                            ><option value="#b45309">Amber</option></select
+                          >
+                          <select
+                            aria-label="Background colour"
+                            class="min-h-8 rounded-md border border-border bg-background px-2 text-sm text-text"
+                            onchange={(event) => {
+                              const value = event.currentTarget.value;
+                              event.currentTarget.value = "";
+                              if (value) applyMarkToBlock(index, { kind: "background", value });
+                            }}
+                            ><option value="">Background</option><option value="#fef08a"
+                              >Yellow</option
+                            ><option value="#bbf7d0">Green tint</option><option value="#dbeafe"
+                              >Blue tint</option
+                            ><option value="#fecaca">Red tint</option></select
+                          >
+                          <button
+                            type="button"
+                            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+                            onclick={stopEditing}>Done</button
+                          >
+                        </div>
                         <div class="relative">
-                          {#if block.type === "list" || block.type === "ordered-list"}
-                            <div
-                              aria-hidden="true"
-                              class="pointer-events-none absolute left-3 top-2 flex flex-col leading-6 text-text-muted"
-                            >
-                              {#each block.items as _, itemIndex}<span
-                                  >{block.type === "list" ? "•" : `${itemIndex + 1}.`}</span
-                                >{/each}
-                            </div>
-                          {/if}
                           <textarea
                             id={`block-${block.id}-content`}
                             name={`block-${block.id}-content`}
                             rows={3}
-                            class={`editor-block-input w-full resize-none overflow-hidden rounded-lg border border-border bg-background py-2 text-text outline-none transition-colors focus:border-border-hover ${block.type === "list" || block.type === "ordered-list" ? "pl-8 pr-3" : "px-3"}`}
-                            value={blockText(block)}
-                            use:autogrow={blockText(block)}
+                            class="editor-block-input w-full resize-none overflow-hidden rounded-lg border border-border bg-background px-3 py-2 text-text outline-none transition-colors focus:border-border-hover"
+                            value={blockSourceText(block)}
+                            use:autogrow={blockSourceText(block)}
                             role={slashMenuBlockId === block.id ? "combobox" : undefined}
                             aria-haspopup={slashMenuBlockId === block.id ? "listbox" : undefined}
                             aria-expanded={slashMenuBlockId === block.id ? "true" : undefined}
@@ -1810,8 +2542,11 @@
                             aria-activedescendant={slashMenuBlockId === block.id
                               ? `slash-command-${slashActiveIndex}`
                               : undefined}
-                            onkeydown={(event) => handleSlashKeydown(event, index, block)}
-                            oninput={(event) => handleBlockInput(index, event)}></textarea>
+                            onkeydown={(event) => handleBlockKeydown(event, index, block)}
+                            oninput={(event) => handleBlockInput(index, event)}
+                            onselect={(event) => handleBlockSelection(index, event)}
+                            onkeyup={(event) => handleBlockSelection(index, event)}
+                            onmouseup={(event) => handleBlockSelection(index, event)}></textarea>
                           {#if slashMenuBlockId === block.id}
                             <div
                               id={`slash-menu-${block.id}`}
@@ -1909,13 +2644,200 @@
           </div>
         </fieldset>
       </div>
+      {#if selectionBar !== null}
+        <div
+          class="fixed z-50 flex flex-wrap items-center gap-1 rounded-lg border border-border bg-background p-1 shadow-lg"
+          style="top: {selectionBar.top}px; left: {selectionBar.left}px"
+          role="toolbar"
+          aria-label="Selection actions"
+        >
+          <button
+            type="button"
+            aria-label="Bold"
+            class="min-h-8 rounded-md border border-border px-2 text-sm font-bold text-text hover:bg-surface"
+            onclick={() => applyMarkToBlock(selectionBar.blockIndex, { kind: "bold" })}>B</button
+          >
+          <button
+            type="button"
+            aria-label="Italic"
+            class="min-h-8 rounded-md border border-border px-2 text-sm italic text-text hover:bg-surface"
+            onclick={() => applyMarkToBlock(selectionBar.blockIndex, { kind: "italic" })}>I</button
+          >
+          <button
+            type="button"
+            aria-label="Strikethrough"
+            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+            onclick={() => applyMarkToBlock(selectionBar.blockIndex, { kind: "strike" })}
+            ><s>S</s></button
+          >
+          <button
+            type="button"
+            aria-label="Inline code"
+            class="min-h-8 rounded-md border border-border px-2 font-mono text-sm text-text hover:bg-surface"
+            onclick={() => applyMarkToBlock(selectionBar.blockIndex, { kind: "code" })}>code</button
+          >
+          <input
+            type="url"
+            aria-label="Link URL"
+            bind:value={linkUrlDraft}
+            placeholder="https://…"
+            class="min-h-8 rounded-md border border-border bg-background px-2 text-sm text-text"
+          />
+          <button
+            type="button"
+            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+            onclick={() => {
+              if (linkUrlDraft.trim())
+                applyMarkToBlock(selectionBar.blockIndex, {
+                  kind: "link",
+                  value: linkUrlDraft.trim(),
+                });
+            }}>Link</button
+          >
+          <select
+            aria-label="Text colour"
+            class="min-h-8 rounded-md border border-border bg-background px-2 text-sm text-text"
+            onchange={(event) => {
+              const value = event.currentTarget.value;
+              event.currentTarget.value = "";
+              if (value) applyMarkToBlock(selectionBar.blockIndex, { kind: "color", value });
+            }}
+            ><option value="">Colour</option><option value="#b91c1c">Red</option><option
+              value="#15803d">Green</option
+            ><option value="#1d4ed8">Blue</option><option value="#b45309">Amber</option></select
+          >
+          <select
+            aria-label="Background colour"
+            class="min-h-8 rounded-md border border-border bg-background px-2 text-sm text-text"
+            onchange={(event) => {
+              const value = event.currentTarget.value;
+              event.currentTarget.value = "";
+              if (value) applyMarkToBlock(selectionBar.blockIndex, { kind: "background", value });
+            }}
+            ><option value="">Background</option><option value="#fef08a">Yellow</option><option
+              value="#bbf7d0">Green tint</option
+            ><option value="#dbeafe">Blue tint</option><option value="#fecaca">Red tint</option
+            ></select
+          >
+          <button
+            type="button"
+            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+            aria-expanded={emojiPickerOpen}
+            onclick={() => (emojiPickerOpen = !emojiPickerOpen)}>😀 Emoji</button
+          >
+          {#if emojiPickerOpen}
+            <div class="flex flex-wrap gap-1" aria-label="Emoji picker">
+              {#each EMOJIS as emoji (emoji)}
+                <button
+                  type="button"
+                  aria-label={`Insert emoji ${emoji}`}
+                  class="min-h-8 rounded-md border border-border px-2 text-base hover:bg-surface"
+                  onclick={() => insertEmojiAtSelection(selectionBar.blockIndex, emoji)}
+                  >{emoji}</button
+                >{/each}
+            </div>
+          {/if}
+          <button
+            type="button"
+            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+            aria-pressed={flaggedBlockIds.includes(blocks[selectionBar.blockIndex]?.id ?? "")}
+            onclick={() => {
+              const blockId = blocks[selectionBar.blockIndex]?.id;
+              if (!blockId) return;
+              flaggedBlockIds = flaggedBlockIds.includes(blockId)
+                ? flaggedBlockIds.filter((id) => id !== blockId)
+                : [...flaggedBlockIds, blockId];
+            }}>Flag</button
+          >
+          <button
+            type="button"
+            class="min-h-8 rounded-md border border-border px-2 text-sm text-text hover:bg-surface"
+            onclick={() => {
+              assistantModalOpen = true;
+              requestAnimationFrame(() => assistantTextarea?.focus());
+            }}>Ask AI</button
+          >
+        </div>
+      {/if}
     </main>
+    {#if assistantModalOpen}
+      <div
+        class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4"
+        onclick={() => (assistantModalOpen = false)}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI assistant"
+          class="mt-16 flex w-full max-w-lg flex-col gap-3 rounded-xl border border-border bg-background p-4"
+          onclick={(event) => event.stopPropagation()}
+        >
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold">AI assistant</h2>
+            <button
+              type="button"
+              class="rounded-md border border-border px-2 py-1 text-sm text-text hover:bg-surface"
+              onclick={() => (assistantModalOpen = false)}>Close</button
+            >
+          </div>
+          {#if passageScope !== null}
+            <p class="text-sm text-text-muted">
+              Scope: {#each passageScope as range (range.blockId)}
+                {@const block = blocks.find((candidate) => candidate.id === range.blockId)}
+                “{block ? passageText(block, range) : ""}”{/each}
+            </p>
+          {/if}
+          <label class="grid gap-1 text-xs text-text-muted"
+            >Instruction
+            <textarea
+              bind:this={assistantTextarea}
+              bind:value={instruction}
+              rows={3}
+              class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+              placeholder="What should change?"></textarea></label
+          >
+          {#if proposalError}<p class="text-sm text-error" role="alert">{proposalError}</p>{/if}
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="inline-flex min-h-10 items-center rounded-lg border border-border px-3 py-2 text-sm font-medium text-text transition-colors hover:border-border-hover hover:bg-surface"
+              disabled={!canGenerateFromScope}
+              onclick={() => void generateProposal()}>Generate proposal</button
+            >
+            {#if proposal !== null}
+              <button
+                type="button"
+                class="inline-flex min-h-10 items-center rounded-lg border border-border px-3 py-2 text-sm font-medium text-text transition-colors hover:border-border-hover hover:bg-surface"
+                disabled={!canAcceptProposal}
+                onclick={() => void acceptProposal()}>Accept</button
+              >
+              <button
+                type="button"
+                class="inline-flex min-h-10 items-center rounded-lg border border-border px-3 py-2 text-sm font-medium text-text transition-colors hover:border-border-hover hover:bg-surface"
+                onclick={rejectProposal}>Reject</button
+              >
+            {/if}
+          </div>
+          {#if proposal !== null}
+            <div class="flex flex-col gap-2 text-sm">
+              {#each proposal.changes as change (change.blockId)}
+                <div class="rounded-lg border border-border p-3">
+                  <p class="text-text-muted">Before: {change.beforeText}</p>
+                  <p>After: {change.afterText}</p>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </div>
+    {/if}
     <aside
+      bind:this={inspectorAside}
       class={[
         "z-40 flex flex-col gap-4 rounded-xl border border-border bg-background p-4",
         openDrawer === "inspector"
-          ? "fixed inset-y-0 right-0 w-80 overflow-y-auto rounded-none shadow-xl min-[1360px]:static min-[1360px]:w-auto min-[1360px]:rounded-xl min-[1360px]:shadow-none"
-          : "hidden min-[1360px]:flex",
+          ? "fixed inset-y-0 right-0 w-80 overflow-y-auto rounded-none shadow-xl min-[1360px]:static min-[1360px]:sticky min-[1360px]:top-[5.125rem] min-[1360px]:max-h-[calc(100dvh-6.375rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-auto min-[1360px]:rounded-xl min-[1360px]:shadow-none"
+          : "hidden min-[1360px]:flex min-[1360px]:sticky min-[1360px]:top-[5.125rem] min-[1360px]:max-h-[calc(100dvh-6.375rem)] min-[1360px]:overflow-y-auto",
       ]}
       aria-label="Inspector"
     >
@@ -2007,6 +2929,28 @@
               >Edit tone &amp; guidelines</button
             >
           </section>
+          {#if orphanNotes.length > 0}
+            <section class="border-t border-border pt-4" aria-labelledby="orphan-notes-title">
+              <h3 id="orphan-notes-title" class="font-semibold">Orphan notes</h3>
+              <p class="mt-1 text-xs text-text-muted">
+                These notes lost their block anchor and are kept until you remove them.
+              </p>
+              <ul class="mt-2 flex flex-col gap-2">
+                {#each orphanNotes as note (note.id)}
+                  <li
+                    class="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm"
+                  >
+                    <span class="text-text-muted">{note.text}</span>
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-error hover:bg-surface"
+                      onclick={() => void deleteNote(note.blockId)}>Delete note</button
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
           <form
             class="flex flex-col gap-3 border-t border-border pt-4"
             onsubmit={saveAiSettings}
@@ -2024,6 +2968,10 @@
               <select
                 class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
                 bind:value={aiRouteId}
+                onchange={() => {
+                  inspectorVerification = undefined;
+                  inspectorVerificationRouteId = null;
+                }}
               >
                 <option value="">Use no route</option>
                 {#each data.aiRoutes as route (route.id)}<option value={route.id}
@@ -2031,18 +2979,62 @@
                   >{/each}
               </select>
             </label>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="min-h-10 rounded-md border border-border px-3 text-sm text-text hover:bg-surface"
+                disabled={!aiRouteId || inspectorVerification?.status === "pending"}
+                onclick={() => void verifyInspectorRoute()}
+                >{inspectorVerification?.status === "pending"
+                  ? "Verifying…"
+                  : "Verify route"}</button
+              >
+              {#if inspectorVerification?.status === "verified"}
+                <span class="text-xs text-text-muted">Live ACP discovery complete.</span>
+              {:else if inspectorVerification?.status === "unverified"}
+                <span class="text-xs text-text-muted"
+                  >Unverified: {inspectorVerification.message}</span
+                >
+              {/if}
+            </div>
             <label class="grid gap-1 text-xs text-text-muted"
-              >Model<input
-                class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
-                bind:value={aiModel}
-              /></label
-            >
+              >Model
+              {#if inspectorVerification?.status === "verified" && inspectorVerification.models.length > 0}
+                <select
+                  class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+                  bind:value={aiModel}
+                >
+                  {#each inspectorVerification.models as model (model)}<option value={model}
+                      >{model}</option
+                    >{/each}
+                </select>
+              {:else}
+                <input
+                  class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+                  bind:value={aiModel}
+                />
+                <span class="text-xs text-text-muted">Unverified model value</span>
+              {/if}
+            </label>
             <label class="grid gap-1 text-xs text-text-muted"
-              >Thinking<input
-                class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
-                bind:value={aiThinking}
-              /></label
-            >
+              >Thinking
+              {#if inspectorVerification?.status === "verified" && inspectorVerification.thinking.length > 0}
+                <select
+                  class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+                  bind:value={aiThinking}
+                >
+                  {#each inspectorVerification.thinking as level (level)}<option value={level}
+                      >{level}</option
+                    >{/each}
+                </select>
+              {:else}
+                <input
+                  class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
+                  bind:value={aiThinking}
+                />
+                <span class="text-xs text-text-muted">Unverified thinking value</span>
+              {/if}
+            </label>
             <label class="grid gap-1 text-xs text-text-muted"
               >Mode<input
                 class="min-h-10 rounded-md border border-border bg-background px-2 text-sm text-text"
@@ -2276,6 +3268,18 @@
           guidelines
         </label>
         <p class="mt-1 text-xs text-text-muted">When off, the saved global preferences are used.</p>
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <span class="text-sm text-text">Presets:</span>
+          {#each TONE_PRESETS as preset (preset.label)}
+            <button
+              type="button"
+              class="min-h-9 rounded-md border border-border px-3 text-sm text-text hover:bg-surface"
+              onclick={() => {
+                tone = preset.tone;
+                guidelines = preset.guidelines;
+              }}>{preset.label}</button
+            >{/each}
+        </div>
         <label class="mt-4 grid gap-1 text-sm font-medium text-text" for="article-tone-field">
           Tone
           <textarea
