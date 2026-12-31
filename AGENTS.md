@@ -1,5 +1,73 @@
 # Repository Guidelines
 
+## AI Task Workflow (Branch and Beads Rules)
+
+1. **Keep AI development off `main`:** `main` is read-only for AI development.
+   Do not edit project files, run write-mode fixers/formatters, or commit on
+   `main`. All development, checks, fixes, and review happen on the task
+   branch (in the main checkout on that branch or a dedicated task worktree).
+2. **Create or identify one Bead per task first:** Find an existing open Bead
+   or create one with `br create ... --json`. A Bead is tracker state in
+   `.beads/`, not a Git branch and not something created inside a branch. Do
+   not claim it yet; branch first.
+3. **Create the task branch immediately after the Bead, before claim or
+   edits:** Immediately after Bead identification/creation, before claiming
+   the Bead or making any file edits, create and switch to the task branch
+   named with the Bead ID (`git switch -c <bead-id>-<short-slug>`). Switch in
+   place only after classifying dirty paths as in step 5 and confirming none
+   are unrelated or unconfirmed; a `.beads/issues.jsonl` change from this
+   task's `br create` may carry over in place only after verifying it holds
+   no pre-existing unrelated edits. On a dirty checkout with unrelated or
+   unconfirmed changes (including a dirty `main`), do not switch branches in
+   place — create a clean task worktree from the base branch instead and
+   follow step 5. Never leave AI development changes on `main`.
+4. **Verify the Bead is visible, then claim it on the task branch:** Once on
+   the task branch (or in its task worktree), run `br show <id> --json` from
+   that task checkout before claiming. If it is absent (for example, a clean
+   task worktree branched from a base commit that predates `br create`), do
+   not copy `.beads/*.db` files or overwrite the worktree's `.beads/issues.jsonl`
+   with another worktree's file. Instead, extract only this Bead's JSONL
+   record (matching exact `"id"`) from the origin checkout's
+   `.beads/issues.jsonl` into a temporary JSONL file outside `.beads/` and
+   `.git/`, then import just that file in the task checkout with
+   `BEADS_JSONL=<tmp-jsonl> br sync --import-only --allow-external-jsonl --no-auto-flush`
+   (never `--rebuild` or `--force`) and re-run `br show <id> --json`. If the
+   origin JSONL lacks the record, the import fails or is skipped, or readback
+   still cannot find `<id>`, stop and escalate rather than forcing sync,
+   rebuilding the database, or importing unrelated issue data. Only after
+   `br show` readback succeeds, claim the Bead atomically on the task branch
+   with `br update <id> --claim --actor "$ACTOR" --json`, then develop and
+   verify there.
+5. **Preserve unrelated dirty work; transfer only verified task-owned
+   changes:** Inspect and classify every staged, unstaged, and untracked
+   path (`git status --short` plus diffs as needed) before switching
+   branches or creating a worktree. Carry onto the task branch or worktree
+   only changes explicitly attributable to this task and within its
+   approved scope, then confirm them with `git status --short` after the
+   move. Leave unrelated or unconfirmed dirty/untracked paths untouched in
+   their original worktree — never carry, discard, clean, overwrite, or drop
+   them. Prefer a clean task worktree (`git worktree add ...`) whenever it
+   avoids mixing work; a new worktree starts clean and does not inherit
+   dirty files, so transfer only verified task-owned paths (for example via
+   a path-scoped patch) and verify the result afterwards. Stop and ask when
+   task scope, ownership of a dirty path, or a safe transfer is unclear. If
+   Git refuses a switch because local changes would be overwritten, stop and
+   preserve the changes safely rather than forcing.
+6. **Isolate independent tasks:** Independent Beads use separate branches and,
+   when run concurrently, separate worktrees, so dirty files from one task
+   never leak into another. Unrelated tasks (for example, this `AGENTS.md`
+   workflow update and a package-update task) stay on their own separate task
+   branches/worktrees.
+7. **Verify and review before any authorized commit, PR, or merge:** Run the
+   required checks (`vp check`, `vp test`, `vp build`, plus task-specific
+   checks) and complete code review and required fixes on the task branch.
+   Merge to `main` only after required checks, QA, and independent review pass
+   with no unresolved findings. Staging, committing, pushing, opening PRs, and
+   merging remain governed by the repository's explicit-authorization rules
+   below and in the Git Policy (no commits unless the task explicitly asks);
+   Bead creation, claims, or closure never grant Git authorization. Stage only
+   named task-owned paths selectively, never blanket-staging unrelated files.
+
 Assistant-specific rules for this repository. Human-facing documentation
 (overview, setup, architecture, features) lives in [README.md](./README.md);
 release history lives in [CHANGELOG.md](./CHANGELOG.md). For project specifics
