@@ -4,6 +4,7 @@
   import type { LayoutProps } from "./$types";
   import "../app.css";
 
+  // eslint-disable-next-line prefer-const -- Svelte 5 $props() uses let so parent prop updates stay reactive
   let { children }: LayoutProps = $props();
 </script>
 

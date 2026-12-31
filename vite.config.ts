@@ -4,6 +4,9 @@ import tailwindcss from "@tailwindcss/vite";
 
 import adapter from "@sveltejs/adapter-static";
 import pkg from "./package.json" with { type: "json" };
+import { lint } from "./vite-rules/lint";
+import { fmt } from "./vite-rules/fmt";
+import { staged } from "./vite-rules/staged";
 
 const dev = process.env.NODE_ENV === "development";
 
@@ -23,13 +26,8 @@ export default defineConfig({
         filename.includes("node_modules") ? undefined : { runes: true },
     }),
   ],
-  staged: {
-    "*": "vp check --fix",
-  },
-  lint: {
-    ignorePatterns: ["**/*.test.svelte.ts", "**/*.spec.svelte.ts"],
-    options: { typeAware: true, typeCheck: true },
-  },
+  staged,
+  lint,
   test: {
     // Vitest v4 compatibility: preserve mock call history.
     // Remove after tests no longer rely on calls from setup or earlier tests.
@@ -38,8 +36,5 @@ export default defineConfig({
     clearMocks: false,
     include: ["src/**/*.test.svelte.ts"],
   },
-  fmt: {
-    ignorePatterns: [".beads/**"],
-    svelte: true,
-  },
+  fmt,
 });

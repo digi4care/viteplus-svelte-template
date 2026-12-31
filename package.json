@@ -20,7 +20,7 @@
   },
   "workspaces": {
     "catalog": {
-      "@typescript/native": "npm:typescript@^7.0.2",
+      "@typescript/native": "npm:typescript@7.1.2",
       "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
       "vite-plus": "1.9.0"
     }
@@ -36,6 +36,7 @@
     "preview": "vp preview",
     "prepare": "vp config",
     "check": "vp check",
+    "check:all": "svelte-kit sync && vp fmt --check && vp lint && eslint \"**/*.svelte\" && svelte-check --tsgo --workspace . --tsconfig tsconfig.svelte-check.json --output human",
     "test": "vp test",
     "test:oracle": "vp test --config vitest.oracle.config.ts",
     "test:oracle:gaps": "oracle-gaps --package . --source src/lib/components/theme-selector-placement.ts --config vitest.oracle.config.ts --env-prefix THEME_PANEL_ORACLE --seed 20261209 --out reports/oracle-gaps/theme-selector-placement-20261209"
@@ -43,19 +44,26 @@
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.2",
     "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/ts-content-mapper": "0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/oracles": "0.0.11",
     "@testing-library/svelte": "^5.4.2",
     "@testing-library/user-event": "^14.6.15",
     "@types/node": "^26.6.12",
+    "@typescript-eslint/eslint-plugin": "8.79.0",
+    "@typescript-eslint/parser": "8.79.0",
     "@typescript/native": "catalog:",
+    "eslint": "10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
     "fast-check": "4.11.1",
     "jsdom": "^31.3.0",
     "npm-check-updates": "^23.1.1",
     "svelte": "^5.63.0",
+    "svelte-check": "4.8.2",
+    "svelte-eslint-parser": "1.13.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "~7.1.2",
+    "typescript": "6.0.3",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "5.1.2"

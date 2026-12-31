@@ -9,6 +9,7 @@
     onchange: (mode: ThemeMode) => void;
   }
 
+  // eslint-disable-next-line prefer-const -- Svelte 5 $props() uses let so parent prop updates stay reactive
   let { theme, options, onchange }: Props = $props();
   let open = $state(false);
   let trigger: HTMLButtonElement | undefined;
