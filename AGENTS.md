@@ -11,26 +11,48 @@
    `.beads/`, not a Git branch and not something created inside a branch. Do
    not claim it yet; branch first.
 3. **Create the task branch immediately after the Bead, before claim or
-   edits:** From the current checkout, create and switch to the task branch
-   named with the Bead ID (`git switch -c <bead-id>-<short-slug>`) immediately
-   after Bead identification/creation, before claiming the Bead or making any
-   file edits. If `br create` dirtied `.beads/issues.jsonl` on the current
-   checkout, the in-place branch switch carries that tracked Bead update onto
-   the task branch. Never leave AI development changes on `main`.
-4. **Claim the Bead on the task branch, then develop and verify there:** Once
-   on the task branch, claim the Bead atomically with
-   `br update <id> --claim --actor "$ACTOR" --json`, then develop and verify on
-   that task branch.
-5. **Carry all unstaged files to the intended branch without losing them:**
-   When moving an already-dirty checkout (for example, from `main` to the
-   intended update branch), create/switch the branch in place so every
-   existing unstaged and untracked file carries onto that branch unchanged,
-   then confirm with `git status --short`. Never discard, clean, overwrite, or
-   drop unstaged/untracked work. If a separate worktree is used instead,
-   explicitly transfer and verify all intended unstaged changes in it — a new
-   worktree does not inherit them automatically. If Git refuses the switch
-   because local changes would be overwritten, stop and preserve the changes
-   safely rather than forcing.
+   edits:** Immediately after Bead identification/creation, before claiming
+   the Bead or making any file edits, create and switch to the task branch
+   named with the Bead ID (`git switch -c <bead-id>-<short-slug>`). Switch in
+   place only after classifying dirty paths as in step 5 and confirming none
+   are unrelated or unconfirmed; a `.beads/issues.jsonl` change from this
+   task's `br create` may carry over in place only after verifying it holds
+   no pre-existing unrelated edits. On a dirty checkout with unrelated or
+   unconfirmed changes (including a dirty `main`), do not switch branches in
+   place — create a clean task worktree from the base branch instead and
+   follow step 5. Never leave AI development changes on `main`.
+4. **Verify the Bead is visible, then claim it on the task branch:** Once on
+   the task branch (or in its task worktree), run `br show <id> --json` from
+   that task checkout before claiming. If it is absent (for example, a clean
+   task worktree branched from a base commit that predates `br create`), do
+   not copy `.beads/*.db` files or overwrite the worktree's `.beads/issues.jsonl`
+   with another worktree's file. Instead, extract only this Bead's JSONL
+   record (matching exact `"id"`) from the origin checkout's
+   `.beads/issues.jsonl` into a temporary JSONL file outside `.beads/` and
+   `.git/`, then import just that file in the task checkout with
+   `BEADS_JSONL=<tmp-jsonl> br sync --import-only --allow-external-jsonl --no-auto-flush`
+   (never `--rebuild` or `--force`) and re-run `br show <id> --json`. If the
+   origin JSONL lacks the record, the import fails or is skipped, or readback
+   still cannot find `<id>`, stop and escalate rather than forcing sync,
+   rebuilding the database, or importing unrelated issue data. Only after
+   `br show` readback succeeds, claim the Bead atomically on the task branch
+   with `br update <id> --claim --actor "$ACTOR" --json`, then develop and
+   verify there.
+5. **Preserve unrelated dirty work; transfer only verified task-owned
+   changes:** Inspect and classify every staged, unstaged, and untracked
+   path (`git status --short` plus diffs as needed) before switching
+   branches or creating a worktree. Carry onto the task branch or worktree
+   only changes explicitly attributable to this task and within its
+   approved scope, then confirm them with `git status --short` after the
+   move. Leave unrelated or unconfirmed dirty/untracked paths untouched in
+   their original worktree — never carry, discard, clean, overwrite, or drop
+   them. Prefer a clean task worktree (`git worktree add ...`) whenever it
+   avoids mixing work; a new worktree starts clean and does not inherit
+   dirty files, so transfer only verified task-owned paths (for example via
+   a path-scoped patch) and verify the result afterwards. Stop and ask when
+   task scope, ownership of a dirty path, or a safe transfer is unclear. If
+   Git refuses a switch because local changes would be overwritten, stop and
+   preserve the changes safely rather than forcing.
 6. **Isolate independent tasks:** Independent Beads use separate branches and,
    when run concurrently, separate worktrees, so dirty files from one task
    never leak into another. Unrelated tasks (for example, this `AGENTS.md`
