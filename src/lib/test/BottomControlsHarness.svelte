@@ -2,6 +2,6 @@
   import Layout from "../../routes/+layout.svelte";
 </script>
 
-<Layout>
+<Layout params={{}} data={{}}>
   <div>Test page content</div>
 </Layout>
