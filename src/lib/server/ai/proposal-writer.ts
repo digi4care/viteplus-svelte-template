@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { buildAcpEnv, ensureOmpSafetyArgs } from "#lib/server/acp-env";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,14 +30,17 @@ export type ProposalWriterInput = {
     blocks: ProposalWriterBlock[];
   };
   guidance?: { tone: string; guidelines: string };
+  model?: string;
+  thinking?: string;
+  mode?: string;
 };
 
-export type ProposalWriterChange = {
+type ProposalWriterChange = {
   blockId: string;
   text: string;
 };
 
-export type ProposalWriterResult = {
+type ProposalWriterResult = {
   changes: ProposalWriterChange[];
 };
 
@@ -79,6 +83,7 @@ type SessionUpdateParams = {
 
 const ACP_PROTOCOL_VERSION = 1;
 const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_PROMPT_TEXT_BYTES = 1_000_000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
@@ -168,6 +173,12 @@ export function buildProposalPrompt(input: ProposalWriterInput): string {
   if (input.guidance?.guidelines) {
     guidanceLines.push(`Writing guidelines: ${input.guidance.guidelines}`);
   }
+  if (input.thinking) {
+    guidanceLines.push(`Thinking level (steering only, not a hard requirement): ${input.thinking}`);
+  }
+  if (input.mode) {
+    guidanceLines.push(`Mode (steering only, not a hard requirement): ${input.mode}`);
+  }
   return [
     "You are rewriting selected blocks in a blog post. Return JSON only.",
     "",
@@ -195,7 +206,7 @@ export function buildProposalPrompt(input: ProposalWriterInput): string {
   ].join("\n");
 }
 
-export type AcpProposalWriterOptions = {
+type AcpProposalWriterOptions = {
   command?: string;
   args?: string[];
   timeoutMs?: number;
@@ -239,10 +250,13 @@ export class AcpProposalWriter implements ProposalWriter {
       writeFileSync(configPath, "# ephemeral OMP proposal writer config\n", "utf8");
     }
 
-    const defaultArgs = configPath ? ["--config", configPath, ...DEFAULT_OMP_ARGS] : this.#args;
+    const defaultArgs = configPath
+      ? ["--config", configPath, ...DEFAULT_OMP_ARGS]
+      : ensureOmpSafetyArgs(this.#command, this.#args);
     const child = spawn(this.#command, defaultArgs, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...this.#env },
+      shell: false,
+      env: buildAcpEnv(process.env, this.#env),
     });
 
     const pending = new Map<JsonRpcId, PendingRequest>();
@@ -359,6 +373,9 @@ export class AcpProposalWriter implements ProposalWriter {
           typeof update.content.text === "string"
         ) {
           promptText += update.content.text;
+          if (Buffer.byteLength(promptText, "utf8") > MAX_PROMPT_TEXT_BYTES) {
+            rejectAll(new Error("ACP writer response exceeded the size limit"));
+          }
         }
       }
     });
@@ -395,6 +412,7 @@ export class AcpProposalWriter implements ProposalWriter {
           await sendRequest("session/new", {
             cwd: process.cwd(),
             mcpServers: [],
+            ...(input.model ? { modelId: input.model } : {}),
           }),
         );
         const sessionId = sessionResult?.sessionId;

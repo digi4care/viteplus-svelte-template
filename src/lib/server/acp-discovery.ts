@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
+import { buildAcpEnv } from "#lib/server/acp-env";
 import type { AiRoute } from "#lib/server/db";
 
-export type DiscoveryResult =
+const MAX_DISCOVERY_BUFFER_BYTES = 1_000_000;
+
+type DiscoveryResult =
   | { status: "verified"; models: string[]; thinking: string[] }
   | { status: "unverified"; message: string };
 
@@ -25,7 +28,8 @@ export async function discoverRoute(route: AiRoute): Promise<DiscoveryResult> {
   if (!route.command.trim()) return { status: "unverified", message: "Route command is empty." };
 
   const peer = spawn(route.command, route.args, {
-    env: { ...process.env, ...route.env },
+    env: buildAcpEnv(process.env, route.env),
+    shell: false,
     stdio: ["pipe", "pipe", "ignore"],
   });
   const deadline = AbortSignal.timeout(6000);
@@ -63,6 +67,10 @@ export async function discoverRoute(route: AiRoute): Promise<DiscoveryResult> {
       );
       peer.stdout.on("data", (chunk: Buffer) => {
         buffer += chunk.toString("utf8");
+        if (Buffer.byteLength(buffer, "utf8") > MAX_DISCOVERY_BUFFER_BYTES) {
+          finish({ status: "unverified", message: "Peer output exceeded the size limit." });
+          return;
+        }
         let newline = buffer.indexOf("\n");
         while (newline >= 0) {
           const line = buffer.slice(0, newline).trim();

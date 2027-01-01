@@ -32,7 +32,14 @@
 
   import type { PostBlock, PostDocument, Segment } from "#lib/blocks";
   import { segmentText } from "#lib/blocks";
-  import { blockPlainText, parseInline, serializeMarkdown, serializeSegments } from "#lib/markdown";
+  import {
+    blockPlainText,
+    parseInline,
+    segmentStyleParts,
+    serializeMarkdown,
+    serializeSegments,
+  } from "#lib/markdown";
+  import { isSafeCssColor, isSafeLinkUrl } from "#lib/segments";
   import {
     applyInlineMark,
     blockSourceText,
@@ -77,6 +84,7 @@
   };
 
   type ProposalResponse = {
+    proposalId?: string;
     postId: number;
     basedOnVersion: number;
     instruction: string;
@@ -917,6 +925,9 @@
     }
 
     return {
+      ...(typeof value.proposalId === "string" && value.proposalId.length > 0
+        ? { proposalId: value.proposalId }
+        : {}),
       postId: typeof value.postId === "number" ? value.postId : initial.postId,
       basedOnVersion,
       instruction:
@@ -1073,10 +1084,7 @@
   }
 
   function segmentStyle(segment: Segment): string {
-    const parts: string[] = [];
-    if (segment.color) parts.push(`color: ${segment.color}`);
-    if (segment.background) parts.push(`background-color: ${segment.background}`);
-    return parts.join("; ");
+    return segmentStyleParts(segment).join("; ");
   }
 
   function headingClass(level: number): string {
@@ -1530,18 +1538,14 @@
     proposalError = null;
 
     try {
+      if (!proposal.proposalId) {
+        proposalError = "Proposal is no longer available. Generate a new proposal.";
+        return;
+      }
       const response = await fetch(`/posts/${initial.postId}/proposal/accept`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          proposal: {
-            postId: proposal.postId,
-            basedOnVersion: proposal.basedOnVersion,
-            selectedBlockIds: proposal.selectedBlockIds,
-            changes: proposal.changes,
-            ...(proposal.scope ? { scope: proposal.scope } : {}),
-          },
-        }),
+        body: JSON.stringify({ proposalId: proposal.proposalId }),
       });
 
       if (!response.ok) {
@@ -1714,7 +1718,7 @@
 
 {#snippet renderedSegments(segments: Segment[])}
   {#each segments as segment, segmentIndex (segmentIndex)}
-    {#if segment.color || segment.background}
+    {#if (segment.color && isSafeCssColor(segment.color)) || (segment.background && isSafeCssColor(segment.background))}
       <span style={segmentStyle(segment)}>{@render renderedInline(segment)}</span>
     {:else}
       {@render renderedInline(segment)}
@@ -1723,7 +1727,7 @@
 {/snippet}
 
 {#snippet renderedInline(segment: Segment)}
-  {#if segment.link}
+  {#if segment.link && isSafeLinkUrl(segment.link)}
     <a href={segment.link} class="text-accent underline">{@render renderedMark(segment)}</a>
   {:else}
     {@render renderedMark(segment)}
@@ -3051,8 +3055,8 @@
               {aiSettingsStatus}
             </p>
             <p class="text-xs text-text-muted">
-              Model and thinking values are saved configuration only. ACP route capability discovery
-              remains live in Settings.
+              The selected model is sent to the ACP peer; thinking and mode are sent as steering
+              guidance. ACP route capability discovery remains live in Settings.
             </p>
           </form>
           <a href="/posts" class="text-accent underline-offset-4 hover:underline">Back to posts</a>

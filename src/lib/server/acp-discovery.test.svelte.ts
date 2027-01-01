@@ -26,6 +26,17 @@ test("ACP discovery performs initialize and session/new and returns advertised c
   });
 });
 
+test("ACP discovery marks a peer that floods stdout unverified", async () => {
+  const flooding = {
+    ...route,
+    args: ["-e", "process.stdout.write('x'.repeat(2_000_000));setInterval(()=>{},1000)"],
+  };
+  await expect(discoverRoute(flooding)).resolves.toMatchObject({
+    status: "unverified",
+    message: "Peer output exceeded the size limit.",
+  });
+});
+
 test("ACP discovery marks inactive routes unverified without starting a peer", async () => {
   await expect(discoverRoute({ ...route, active: false })).resolves.toEqual({
     status: "unverified",

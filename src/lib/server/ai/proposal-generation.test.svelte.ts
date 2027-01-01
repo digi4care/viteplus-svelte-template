@@ -106,4 +106,29 @@ describe("generateProposalForPost", () => {
     });
     expect(readFileSync(promptPath, "utf8")).not.toContain("warm and precise");
   });
+
+  test("forwards effective thinking and mode into the prompt as steering", async () => {
+    const { postId, version, promptPath } = setupPost();
+    savePostAiSettings(postId, {
+      override: true,
+      routeId: null,
+      model: "fake-model",
+      thinking: "high",
+      mode: "tighten",
+      toneOverride: false,
+      tone: "",
+      guidelines: "",
+    });
+    const result = await generateProposalForPost(postId, {
+      version,
+      instruction: "Tighten",
+      selectedBlockIds: ["target"],
+    });
+    expect(result.changes).toEqual([
+      expect.objectContaining({ blockId: "target", afterText: "from-route-env-ok" }),
+    ]);
+    const prompt = readFileSync(promptPath, "utf8");
+    expect(prompt).toContain("Thinking level (steering only, not a hard requirement): high");
+    expect(prompt).toContain("Mode (steering only, not a hard requirement): tighten");
+  });
 });

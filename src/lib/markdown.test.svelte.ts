@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMarkdown, serializeMarkdown } from "./markdown";
+import { parseInline, parseMarkdown, serializeMarkdown, serializeSegments } from "./markdown";
 
 describe("markdown round-trip oracle", () => {
   it("round-trips every block type and inline marks losslessly", () => {
@@ -84,5 +84,31 @@ describe("markdown round-trip oracle", () => {
   it("treats a bare paragraph and trailing empty paragraph as paragraphs", () => {
     expect(parseMarkdown("hello").map((block) => block.type)).toEqual(["paragraph"]);
     expect(parseMarkdown("").map((block) => block.type)).toEqual(["paragraph"]);
+  });
+
+  it("drops unsafe link schemes and keeps the link text", () => {
+    expect(parseInline("[click](javascript:alert)")).toEqual([{ text: "click" }]);
+    expect(parseInline("[click](data:text/html,x)")).toEqual([{ text: "click" }]);
+    expect(parseInline("[click](//evil.example/x)")).toEqual([{ text: "click" }]);
+    expect(parseInline("[click](https://example.com)")).toEqual([
+      { text: "click", link: "https://example.com" },
+    ]);
+  });
+
+  it("drops unsafe span colours but keeps safe ones", () => {
+    expect(
+      parseInline('<span style="color: red; background-image: url(https://evil.example)">x</span>'),
+    ).toEqual([{ text: "x", color: "red" }]);
+    expect(parseInline('<span style="color: #b91c1c">x</span>')).toEqual([
+      { text: "x", color: "#b91c1c" },
+    ]);
+  });
+
+  it("serializes only safe links and colours", () => {
+    expect(serializeSegments([{ text: "click", link: "javascript:alert(1)" }])).toBe("click");
+    expect(serializeSegments([{ text: "x", color: "red; color: blue" }])).toBe("x");
+    expect(serializeSegments([{ text: "x", color: "#b91c1c" }])).toBe(
+      '<span style="color: #b91c1c">x</span>',
+    );
   });
 });

@@ -1,15 +1,16 @@
 import { assert } from "assertcheck";
 import type { PostBlock } from "#lib/blocks";
 import { serializeSegments } from "#lib/markdown";
+import { isSafeCssColor, isSafeLinkUrl } from "#lib/segments";
 
-export type InlineMarkKind = "bold" | "italic" | "strike" | "code";
+type InlineMarkKind = "bold" | "italic" | "strike" | "code";
 
 export type InlineMarkApplication =
   | { kind: InlineMarkKind }
   | { kind: "link"; value: string }
   | { kind: "color" | "background"; value: string };
 
-export type MarkEditResult = {
+type MarkEditResult = {
   value: string;
   selectionStart: number;
   selectionEnd: number;
@@ -87,6 +88,7 @@ export function applyInlineMark(
   }
 
   if (mark.kind === "link") {
+    if (!isSafeLinkUrl(mark.value)) return { value: source, selectionStart, selectionEnd };
     const value = `${before}[${selected}](${mark.value})${after}`;
     return {
       value,
@@ -95,6 +97,7 @@ export function applyInlineMark(
     };
   }
 
+  if (!isSafeCssColor(mark.value)) return { value: source, selectionStart, selectionEnd };
   const property = mark.kind === "color" ? "color" : "background-color";
   const value = `${before}<span style="${property}: ${mark.value}">${selected}</span>${after}`;
   return {

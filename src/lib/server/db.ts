@@ -18,6 +18,7 @@ type PostRow = {
 import type { PostBlock, PostDocument, Segment } from "#lib/blocks";
 import { isHeadingLevel, textToSegments } from "#lib/blocks";
 import { blockPlainText } from "#lib/markdown";
+import { isSafeCssColor, isSafeLinkUrl } from "#lib/segments";
 
 type LegacyParagraphBlockV1 = {
   type: "paragraph";
@@ -84,9 +85,9 @@ function isSegment(value: unknown): value is Segment {
   if (value.italic !== undefined && typeof value.italic !== "boolean") return false;
   if (value.strike !== undefined && typeof value.strike !== "boolean") return false;
   if (value.code !== undefined && typeof value.code !== "boolean") return false;
-  if (value.link !== undefined && typeof value.link !== "string") return false;
-  if (value.color !== undefined && typeof value.color !== "string") return false;
-  if (value.background !== undefined && typeof value.background !== "string") return false;
+  if (value.link !== undefined && !isSafeLinkUrl(value.link)) return false;
+  if (value.color !== undefined && !isSafeCssColor(value.color)) return false;
+  if (value.background !== undefined && !isSafeCssColor(value.background)) return false;
   return true;
 }
 
@@ -275,8 +276,41 @@ function migrateLegacyPostDocumentV4(document: LegacyPostDocumentV4): PostDocume
   };
 }
 
+const SEGMENT_KEYS = new Set([
+  "text",
+  "bold",
+  "italic",
+  "strike",
+  "code",
+  "link",
+  "color",
+  "background",
+]);
+
+function sanitizeSegmentValue(value: Record<string, unknown>): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "link" && !isSafeLinkUrl(entry)) continue;
+    if ((key === "color" || key === "background") && !isSafeCssColor(entry)) continue;
+    cleaned[key] = entry;
+  }
+  return cleaned;
+}
+
+function sanitizeStoredValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitizeStoredValue);
+  if (!isRecord(value)) return value;
+  if (typeof value.text === "string" && Object.keys(value).every((key) => SEGMENT_KEYS.has(key))) {
+    return sanitizeSegmentValue(value);
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, sanitizeStoredValue(entry)]),
+  );
+}
+
 function migratePostDocument(value: unknown): PostDocument | null {
-  if (isPostDocument(value)) return value;
+  const sanitized = sanitizeStoredValue(value);
+  if (isPostDocument(sanitized)) return sanitized;
   if (isLegacyPostDocumentV4(value)) return migrateLegacyPostDocumentV4(value);
   if (isLegacyPostDocumentV3(value))
     return {
@@ -667,7 +701,7 @@ export function getPostDocument(postId: number): PostDocumentRow | null {
   }
 }
 
-export type PostNote = {
+type PostNote = {
   id: string;
   postId: number;
   blockId: string;
@@ -834,7 +868,7 @@ export function savePostDocument(
 }
 
 export type { PostBlock, PostDocument, Segment } from "#lib/blocks";
-export type { PostDocumentRow, PostRow };
+export type { PostDocumentRow };
 
 export type AiClient = {
   id: string;
@@ -1011,7 +1045,7 @@ export function deleteAiRoute(id: string): boolean {
   return Number(result.changes) === 1;
 }
 
-export type AiRemovalImpact = {
+type AiRemovalImpact = {
   routeIds: string[];
   articles: { id: number; title: string }[];
   globalRoute: boolean;

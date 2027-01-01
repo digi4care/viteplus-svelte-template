@@ -12,3 +12,5 @@ peerDependencyRules:
     vite: "*"
 minimumReleaseAgeExclude:
   - "@tanstack/oracles@0.0.4"
+allowBuilds:
+  assertcheck: false

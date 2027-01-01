@@ -7,3 +7,7 @@
 - src/routes/posts/[postId=integer]/proposal/accept/+server.test.svelte.ts createPostWithText unguarded-env — test setup assigns a fresh temporary database directory before calling the database API.
 - src/lib/last-article.ts readStoredLastArticleId swallowed-catch — localStorage may be unavailable; the documented contract is a null fallback to a new draft.
 - src/lib/last-article.ts rememberLastArticleId swallowed-catch — localStorage may be unavailable; remembering the last article is best-effort and navigation falls back to a new draft.
+- src/lib/segments.ts isSafeLinkUrl, isSafeCssColor nullish-fallback — predicates return false for non-string input by contract; the `?? -1` code-point guard is unreachable for valid strings.
+- src/lib/server/acp-env.ts buildAcpEnv silent-skip — dangerous or malformed route env keys are deliberately dropped; the allowlist is the contract.
+- src/lib/server/acp-env.ts ensureOmpSafetyArgs nullish-fallback — `at(-1)` on a non-empty command always yields the basename; empty commands are asserted.
+- src/lib/server/effective-ai-settings.ts resolveEffectiveAiSettings falsy-fallback — an empty model string means "unset" and deliberately falls back to the route model; empty thinking/mode are valid "unset" values.

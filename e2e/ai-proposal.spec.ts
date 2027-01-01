@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openBlockEditor, waitForEditorHydrated } from "./editor-helpers";
+import { seedFakePeerRoute } from "./fake-acp-peer";
 
 // Inline Inspector (no drawer) at 1440px so canvas controls stay unobstructed.
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -48,7 +49,7 @@ test("AI proposal generate/accept applies only selected text", async ({ page, re
   const paraId = "para-stable";
   const headingId = "heading-stable";
   const beforePara = "Original paragraph";
-  const proposedPara = "Proposed paragraph";
+  const proposedPara = "Original paragraph (rewritten)";
   const headingText = "Heading text";
 
   const saveResponse = await request.post(`/posts/${postId}`, {
@@ -70,21 +71,7 @@ test("AI proposal generate/accept applies only selected text", async ({ page, re
   const beforeDoc = readDocument(postId);
   expect(beforeDoc?.version).toBe(basedOnVersion);
 
-  let capturedBody: any;
-  await page.route(`**/posts/${postId}/proposal`, async (route) => {
-    capturedBody = route.request().postDataJSON();
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        version: basedOnVersion,
-        selectedBlockIds: [paraId],
-        changes: [
-          { blockId: paraId, type: "paragraph", beforeText: beforePara, afterText: proposedPara },
-        ],
-      }),
-    });
-  });
+  await seedFakePeerRoute(request);
 
   await page.goto(`/posts/${postId}`);
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({ timeout: 10_000 });
@@ -101,7 +88,11 @@ test("AI proposal generate/accept applies only selected text", async ({ page, re
   await expect(page.getByText(/Selected:?\s*1/i)).toBeVisible();
 
   await page.getByRole("textbox", { name: /instruction/i }).fill("Make it concise");
+  const proposalRequest = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().includes(`/posts/${postId}/proposal`),
+  );
   await rewriteButton.click();
+  const capturedBody = (await proposalRequest).postDataJSON() as Record<string, unknown>;
 
   await expect(page.getByText("Proposal — not applied")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(proposedPara)).toBeVisible();

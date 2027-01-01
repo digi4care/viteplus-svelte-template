@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openBlockEditor } from "./editor-helpers";
+import { seedFakePeerRoute } from "./fake-acp-peer";
 
 function readDocument(
   postId: number,
@@ -59,28 +60,9 @@ async function selectPassage(page: import("@playwright/test").Page) {
 }
 
 test("passage proposal accept applies only the selected range", async ({ page, request }) => {
-  const { postId, version } = await seedParagraph(request, `Passage accept ${Date.now()}`);
+  const { postId } = await seedParagraph(request, `Passage accept ${Date.now()}`);
 
-  await page.route(`**/posts/${postId}/proposal`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        postId,
-        basedOnVersion: version,
-        selectedBlockIds: ["target"],
-        scope: [{ blockId: "target", start: 0, end: 8 }],
-        changes: [
-          {
-            blockId: "target",
-            type: "paragraph",
-            beforeText: "Original",
-            afterText: "Revised",
-          },
-        ],
-      }),
-    });
-  });
+  await seedFakePeerRoute(request);
 
   await page.goto(`/posts/${postId}`);
   await selectPassage(page);
@@ -99,7 +81,7 @@ test("passage proposal accept applies only the selected range", async ({ page, r
     {
       type: "paragraph",
       id: "target",
-      segments: [{ text: "Revised" }, { text: " passage text" }],
+      segments: [{ text: "Original (rewritten)" }, { text: " passage text" }],
     },
   ]);
 });

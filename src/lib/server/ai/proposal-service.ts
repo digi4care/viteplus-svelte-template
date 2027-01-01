@@ -5,15 +5,17 @@ import {
   type PassageRange,
 } from "#lib/components/editor/passage-scope";
 import type { ProposalWriter, ProposalWriterBlock } from "./proposal-writer";
+import { storeProposal } from "./proposal-store";
 
-export type ProposalChange = {
+type ProposalChange = {
   blockId: string;
   type: PostBlock["type"];
   beforeText: string;
   afterText: string;
 };
 
-export type ProposalResult = {
+type ProposalResult = {
+  proposalId: string;
   postId: number;
   basedOnVersion: number;
   instruction: string;
@@ -22,19 +24,24 @@ export type ProposalResult = {
   scope?: PassageRange[];
 };
 
-export type ProposalGuidance = {
+type ProposalGuidance = {
   tone: string;
   guidelines: string;
 };
 
-export type GenerateProposalInput = {
+type GenerateProposalInput = {
   postId: number;
   version: number;
   instruction: string;
   selectedBlockIds?: string[];
   scope?: PassageRange[];
   guidance?: ProposalGuidance;
+  model?: string;
+  thinking?: string;
+  mode?: string;
 };
+
+const NON_EDITABLE_BLOCK_TYPES = new Set<PostBlock["type"]>(["table", "divider", "image"]);
 
 export class ProposalServiceError extends Error {
   readonly status: number;
@@ -49,10 +56,6 @@ type ProposalServiceDeps = {
   writer: ProposalWriter;
   getDocument?: (postId: number) => { version: number; document: PostDocument } | null;
 };
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
 
 function normalizeInstruction(value: unknown): string {
   if (typeof value !== "string") {
@@ -182,6 +185,9 @@ function validateWriterChanges(args: {
     if (!block) {
       throw new ProposalServiceError(400, "Selected block not found");
     }
+    if (NON_EDITABLE_BLOCK_TYPES.has(block.type)) {
+      throw new ProposalServiceError(502, "Proposal writer changed a non-editable block");
+    }
 
     seen.add(change.blockId);
     normalized.push({
@@ -200,6 +206,42 @@ function validateWriterChanges(args: {
     }
     return change;
   });
+}
+
+function editableBlock(blocksById: Map<string, PostBlock>, id: string): PostBlock {
+  const block = blocksById.get(id);
+  if (!block) {
+    throw new ProposalServiceError(400, "Selected block not found");
+  }
+  if (NON_EDITABLE_BLOCK_TYPES.has(block.type)) {
+    throw new ProposalServiceError(400, "Selected block type is not editable");
+  }
+  return block;
+}
+
+function buildSelectedBlocks(
+  blocksById: Map<string, PostBlock>,
+  scope: PassageRange[] | undefined,
+  selectedBlockIds: string[],
+): { selectedBlocks: ProposalWriterBlock[]; passageTexts: Map<string, string> } {
+  const selectedBlocks: ProposalWriterBlock[] = [];
+  const passageTexts = new Map<string, string>();
+  if (scope) {
+    for (const range of scope) {
+      const block = editableBlock(blocksById, range.blockId);
+      if (!isValidPassageRange(block, range)) {
+        throw new ProposalServiceError(400, "Invalid passage scope");
+      }
+      const text = passageText(block, range);
+      passageTexts.set(range.blockId, text);
+      selectedBlocks.push({ id: block.id, type: block.type, text });
+    }
+    return { selectedBlocks, passageTexts };
+  }
+  for (const id of selectedBlockIds) {
+    selectedBlocks.push(toWriterBlock(editableBlock(blocksById, id)));
+  }
+  return { selectedBlocks, passageTexts };
 }
 
 export class ProposalService {
@@ -233,29 +275,11 @@ export class ProposalService {
       blocksById.set(block.id, block);
     }
 
-    const selectedBlocks: ProposalWriterBlock[] = [];
-    const passageTexts = new Map<string, string>();
-    for (const range of scope ?? []) {
-      const block = blocksById.get(range.blockId);
-      if (!block) {
-        throw new ProposalServiceError(400, "Selected block not found");
-      }
-      if (!isValidPassageRange(block, range)) {
-        throw new ProposalServiceError(400, "Invalid passage scope");
-      }
-      const text = passageText(block, range);
-      passageTexts.set(range.blockId, text);
-      selectedBlocks.push({ id: block.id, type: block.type, text });
-    }
-    if (!scope) {
-      for (const id of selectedBlockIds) {
-        const block = blocksById.get(id);
-        if (!block) {
-          throw new ProposalServiceError(400, "Selected block not found");
-        }
-        selectedBlocks.push(toWriterBlock(block));
-      }
-    }
+    const { selectedBlocks, passageTexts } = buildSelectedBlocks(
+      blocksById,
+      scope,
+      selectedBlockIds,
+    );
 
     let writerResult: { changes: unknown };
     try {
@@ -268,6 +292,9 @@ export class ProposalService {
           blocks: current.document.blocks.map(toWriterBlock),
         },
         ...(guidance ? { guidance } : {}),
+        ...(input.model ? { model: input.model } : {}),
+        ...(input.thinking ? { thinking: input.thinking } : {}),
+        ...(input.mode ? { mode: input.mode } : {}),
       });
     } catch (error) {
       if (error instanceof ProposalServiceError) throw error;
@@ -283,7 +310,15 @@ export class ProposalService {
       changes: writerResult.changes,
     });
 
+    const proposalId = storeProposal({
+      postId: input.postId,
+      basedOnVersion: current.version,
+      selectedBlockIds,
+      changes,
+      ...(scope ? { scope } : {}),
+    });
     return {
+      proposalId,
       postId: input.postId,
       basedOnVersion: current.version,
       instruction,
@@ -292,8 +327,4 @@ export class ProposalService {
       ...(scope ? { scope } : {}),
     };
   }
-}
-
-export function isNonEmptyInstruction(value: unknown): value is string {
-  return isNonEmptyString(value);
 }

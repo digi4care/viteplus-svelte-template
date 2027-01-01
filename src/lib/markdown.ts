@@ -1,4 +1,5 @@
 import { assert } from "assertcheck";
+import { isSafeCssColor, isSafeLinkUrl } from "./segments";
 import {
   createBlockId,
   isHeadingLevel,
@@ -58,11 +59,50 @@ function parseSpanStyle(style: string): { color?: string; background?: string } 
   const result: { color?: string; background?: string } = {};
   for (const match of style.matchAll(STYLE_PROP)) {
     const value = match[2]?.trim();
-    if (!value) continue;
+    if (!value || !isSafeCssColor(value)) continue;
     if (match[1] === "color") result.color = value;
     if (match[1] === "background-color") result.background = value;
   }
   return result;
+}
+
+function tryParseSpan(
+  rest: string,
+  segments: Segment[],
+  state: InlineState,
+  flush: () => void,
+): number {
+  const spanMatch = SPAN_OPEN.exec(rest);
+  if (!spanMatch) return -1;
+  const closeIndex = rest.indexOf("</span>", spanMatch[0].length);
+  if (closeIndex === -1) return -1;
+  flush();
+  const inner = rest.slice(spanMatch[0].length, closeIndex);
+  const saved = { ...state };
+  Object.assign(state, parseSpanStyle(spanMatch[1] ?? ""));
+  pushSegment(segments, inner, state);
+  restoreState(state, saved);
+  return closeIndex + "</span>".length;
+}
+
+function tryParseLink(
+  rest: string,
+  segments: Segment[],
+  state: InlineState,
+  flush: () => void,
+): number {
+  const linkMatch = /^\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest);
+  if (!linkMatch) return -1;
+  flush();
+  if (isSafeLinkUrl(linkMatch[2])) {
+    const saved = { ...state };
+    state.link = linkMatch[2];
+    pushSegment(segments, linkMatch[1] ?? "", state);
+    restoreState(state, saved);
+  } else {
+    pushSegment(segments, linkMatch[1] ?? "", state);
+  }
+  return linkMatch[0].length;
 }
 
 /** Parses one line of inline markdown into segments. */
@@ -80,19 +120,10 @@ export function parseInline(text: string): Segment[] {
   let index = 0;
   while (index < text.length) {
     const rest = text.slice(index);
-    const spanMatch = SPAN_OPEN.exec(rest);
-    if (spanMatch) {
-      const closeIndex = rest.indexOf("</span>", spanMatch[0].length);
-      if (closeIndex !== -1) {
-        flush();
-        const inner = rest.slice(spanMatch[0].length, closeIndex);
-        const saved = { ...state };
-        Object.assign(state, parseSpanStyle(spanMatch[1] ?? ""));
-        pushSegment(segments, inner, state);
-        restoreState(state, saved);
-        index += closeIndex + "</span>".length;
-        continue;
-      }
+    const spanConsumed = tryParseSpan(rest, segments, state, flush);
+    if (spanConsumed !== -1) {
+      index += spanConsumed;
+      continue;
     }
     if (rest.startsWith("**")) {
       flush();
@@ -119,14 +150,9 @@ export function parseInline(text: string): Segment[] {
       continue;
     }
     if (rest.startsWith("[")) {
-      const linkMatch = /^\[([^\]]*)\]\(([^)\s]+)\)/u.exec(rest);
-      if (linkMatch) {
-        flush();
-        const saved = { ...state };
-        state.link = linkMatch[2];
-        pushSegment(segments, linkMatch[1] ?? "", state);
-        restoreState(state, saved);
-        index += linkMatch[0].length;
+      const linkConsumed = tryParseLink(rest, segments, state, flush);
+      if (linkConsumed !== -1) {
+        index += linkConsumed;
         continue;
       }
     }
@@ -141,25 +167,29 @@ function escapePlainText(text: string): string {
   return text.replace(/([\\`*_[\]~<>])/gu, "\\$1");
 }
 
+export function segmentStyleParts(segment: Segment): string[] {
+  const parts: string[] = [];
+  if (segment.color && isSafeCssColor(segment.color)) parts.push(`color: ${segment.color}`);
+  if (segment.background && isSafeCssColor(segment.background))
+    parts.push(`background-color: ${segment.background}`);
+  return parts;
+}
+
+function serializeSegment(segment: Segment): string {
+  let out = segment.code
+    ? `\`${segment.text.replace(/`/gu, "\\`")}\``
+    : escapePlainText(segment.text);
+  if (segment.link && isSafeLinkUrl(segment.link)) out = `[${out}](${segment.link})`;
+  if (segment.strike) out = `~~${out}~~`;
+  if (segment.italic) out = `*${out}*`;
+  if (segment.bold) out = `**${out}**`;
+  const styleParts = segmentStyleParts(segment);
+  if (styleParts.length > 0) out = `<span style="${styleParts.join("; ")}">${out}</span>`;
+  return out;
+}
+
 export function serializeSegments(segments: Segment[]): string {
-  return segments
-    .map((segment) => {
-      let out = segment.code
-        ? `\`${segment.text.replace(/`/gu, "\\`")}\``
-        : escapePlainText(segment.text);
-      if (segment.link) out = `[${out}](${segment.link})`;
-      if (segment.strike) out = `~~${out}~~`;
-      if (segment.italic) out = `*${out}*`;
-      if (segment.bold) out = `**${out}**`;
-      if (segment.color || segment.background) {
-        const parts: string[] = [];
-        if (segment.color) parts.push(`color: ${segment.color}`);
-        if (segment.background) parts.push(`background-color: ${segment.background}`);
-        out = `<span style="${parts.join("; ")}">${out}</span>`;
-      }
-      return out;
-    })
-    .join("");
+  return segments.map(serializeSegment).join("");
 }
 
 function isTableSeparator(line: string): boolean {

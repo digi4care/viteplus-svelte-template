@@ -112,3 +112,61 @@ test("v5 validation rejects unknown block types and heading levels outside 1 thr
   ).toBe(false);
   expect(isValidPostDocument({ version: 4, blocks: [] })).toBe(false);
 });
+
+test("v5 validation rejects unsafe segment links and colours", () => {
+  expect(
+    isValidPostDocument({
+      version: 5,
+      blocks: [
+        { type: "paragraph", id: "p", segments: [{ text: "click", link: "javascript:alert(1)" }] },
+      ],
+    }),
+  ).toBe(false);
+  expect(
+    isValidPostDocument({
+      version: 5,
+      blocks: [
+        { type: "paragraph", id: "p", segments: [{ text: "x", color: "red; background: url(x)" }] },
+      ],
+    }),
+  ).toBe(false);
+  expect(
+    isValidPostDocument({
+      version: 5,
+      blocks: [
+        {
+          type: "paragraph",
+          id: "p",
+          segments: [{ text: "ok", link: "https://example.com", color: "#b91c1c" }],
+        },
+      ],
+    }),
+  ).toBe(true);
+});
+
+test("stored unsafe v5 segments are sanitized on load", async () => {
+  const { vi } = await import("vite-plus/test");
+  vi.resetModules();
+  const freshDb = await import("#lib/server/db");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "block-v5-sanitize-"));
+  process.env.BLOG_DATA_DIR = dataDir;
+  const postId = freshDb.createDraft("Block model v5 sanitize");
+  const database = new DatabaseSync(path.join(dataDir, "blog.db"));
+  database.prepare("UPDATE post_documents SET document_json = ? WHERE post_id = ?").run(
+    JSON.stringify({
+      version: 5,
+      blocks: [
+        {
+          type: "paragraph",
+          id: "unsafe",
+          segments: [{ text: "click", link: "javascript:alert(1)", color: "red; x: y" }],
+        },
+      ],
+    }),
+    postId,
+  );
+  database.close();
+  expect(freshDb.getPostDocument(postId)?.document.blocks).toEqual([
+    { type: "paragraph", id: "unsafe", segments: [{ text: "click" }] },
+  ]);
+});

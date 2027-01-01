@@ -1,7 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openBlockEditor } from "./editor-helpers";
+import { seedFakePeerRoute } from "./fake-acp-peer";
 
 function readDocument(postId: number):
   | {
@@ -27,7 +28,7 @@ function readDocument(postId: number):
   return { version: row.version, document: parsed };
 }
 
-async function createDraft(request: any, title: string): Promise<number> {
+async function createDraft(request: APIRequestContext, title: string): Promise<number> {
   const response = await request.post("/posts/new", { form: { title } });
   expect(response.status()).toBe(200);
   const body = (await response.json()) as { type?: string; location?: string };
@@ -38,49 +39,51 @@ async function createDraft(request: any, title: string): Promise<number> {
   return postId;
 }
 
-test("accept proposal updates only selected block text", async ({ page, request }) => {
-  const title = `Accept proposal ${Date.now()}`;
+async function seedTwoBlockDraft(request: APIRequestContext, title: string) {
   const postId = await createDraft(request, title);
-
-  const paraId = "para-stable";
-  const headingId = "heading-stable";
-  const beforePara = "Original paragraph";
-  const afterPara = "Proposed paragraph";
-  const headingText = "Heading text";
-
   const saveResponse = await request.post(`/posts/${postId}`, {
     data: {
       version: 5,
       document: {
         version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
-          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
+          { type: "paragraph", id: "para-stable", segments: [{ text: "Original paragraph" }] },
+          { type: "heading", id: "heading-stable", level: 1, segments: [{ text: "Heading text" }] },
         ],
       },
     },
   });
   expect(saveResponse.status()).toBe(200);
-  const saved = (await saveResponse.json()) as { version: number; document: any };
-  const basedOnVersion = saved.version;
+  const saved = (await saveResponse.json()) as { version: number };
+  return { postId, version: saved.version };
+}
 
-  const beforeDoc = readDocument(postId);
-  expect(beforeDoc?.version).toBe(basedOnVersion);
+test("accept proposal updates only selected block text", async ({ page, request }) => {
+  await seedFakePeerRoute(request);
+  const { postId, version: basedOnVersion } = await seedTwoBlockDraft(
+    request,
+    `Accept proposal ${Date.now()}`,
+  );
 
-  const proposalResponse = await request.post(`/posts/${postId}/proposal/accept`, {
+  const proposalResponse = await request.post(`/posts/${postId}/proposal`, {
     data: {
-      proposal: {
-        postId,
-        basedOnVersion,
-        selectedBlockIds: [paraId],
-        changes: [
-          { blockId: paraId, type: "paragraph", beforeText: beforePara, afterText: afterPara },
-        ],
-      },
+      version: basedOnVersion,
+      instruction: "Rewrite",
+      selectedBlockIds: ["para-stable"],
     },
   });
   expect(proposalResponse.status()).toBe(200);
-  const accepted = (await proposalResponse.json()) as {
+  const proposal = (await proposalResponse.json()) as {
+    proposalId: string;
+    changes: Array<{ afterText: string }>;
+  };
+  expect(proposal.changes[0]?.afterText).toBe("Original paragraph (rewritten)");
+
+  const acceptResponse = await request.post(`/posts/${postId}/proposal/accept`, {
+    data: { proposalId: proposal.proposalId },
+  });
+  expect(acceptResponse.status()).toBe(200);
+  const accepted = (await acceptResponse.json()) as {
     version: number;
     document: {
       blocks: Array<{ id: string; type: string; segments?: Array<{ text?: string }> }>;
@@ -89,142 +92,70 @@ test("accept proposal updates only selected block text", async ({ page, request 
   };
 
   expect(accepted.version).toBe(basedOnVersion + 1);
-  expect(accepted.appliedBlockIds).toEqual([paraId]);
-  expect(accepted.document.blocks.map((block) => block.id)).toEqual([paraId, headingId]);
+  expect(accepted.appliedBlockIds).toEqual(["para-stable"]);
+  expect(accepted.document.blocks.map((block) => block.id)).toEqual([
+    "para-stable",
+    "heading-stable",
+  ]);
   expect(accepted.document.blocks.map((block) => block.type)).toEqual(["paragraph", "heading"]);
-  expect(accepted.document.blocks[0].segments?.[0]?.text).toBe(afterPara);
-  expect(accepted.document.blocks[1].segments?.[0]?.text).toBe(headingText);
+  expect(accepted.document.blocks[0].segments?.[0]?.text).toBe("Original paragraph (rewritten)");
+  expect(accepted.document.blocks[1].segments?.[0]?.text).toBe("Heading text");
 
   const afterDoc = readDocument(postId);
   expect(afterDoc?.version).toBe(basedOnVersion + 1);
-  expect(afterDoc?.document?.blocks?.[0]?.segments?.[0]?.text).toBe(afterPara);
-  expect(afterDoc?.document?.blocks?.[1]?.segments?.[0]?.text).toBe(headingText);
+  expect(afterDoc?.document?.blocks?.[0]?.segments?.[0]?.text).toBe(
+    "Original paragraph (rewritten)",
+  );
+  expect(afterDoc?.document?.blocks?.[1]?.segments?.[0]?.text).toBe("Heading text");
+
+  // A proposal id is single-use: reusing it must not apply the change again.
+  const reuseResponse = await request.post(`/posts/${postId}/proposal/accept`, {
+    data: { proposalId: proposal.proposalId },
+  });
+  expect(reuseResponse.status()).toBe(404);
 
   await page.goto(`/posts/${postId}`);
-  await expect(await openBlockEditor(page, 1)).toHaveValue(afterPara, { timeout: 10_000 });
+  await expect(await openBlockEditor(page, 1)).toHaveValue("Original paragraph (rewritten)", {
+    timeout: 10_000,
+  });
 });
 
 test("stale proposal returns 409 and preserves newer document", async ({ request }) => {
-  const title = `Stale proposal ${Date.now()}`;
-  const postId = await createDraft(request, title);
+  await seedFakePeerRoute(request);
+  const { postId, version: basedOnVersion } = await seedTwoBlockDraft(
+    request,
+    `Stale proposal ${Date.now()}`,
+  );
 
-  const paraId = "para-stable";
-  const headingId = "heading-stable";
-  const beforePara = "Original paragraph";
-  const headingText = "Heading text";
-
-  const saveResponse = await request.post(`/posts/${postId}`, {
+  const proposalResponse = await request.post(`/posts/${postId}/proposal`, {
     data: {
-      version: 5,
-      document: {
-        version: 5,
-        blocks: [
-          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
-          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
-        ],
-      },
+      version: basedOnVersion,
+      instruction: "Rewrite",
+      selectedBlockIds: ["para-stable"],
     },
   });
-  expect(saveResponse.status()).toBe(200);
-  const saved = (await saveResponse.json()) as { version: number };
-  const basedOnVersion = saved.version;
+  expect(proposalResponse.status()).toBe(200);
+  const proposal = (await proposalResponse.json()) as { proposalId: string };
 
-  const newerPara = "Newer paragraph";
   const editResponse = await request.post(`/posts/${postId}`, {
     data: {
       version: basedOnVersion,
       document: {
         version: 5,
         blocks: [
-          { type: "paragraph", id: paraId, segments: [{ text: newerPara }] },
-          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
+          { type: "paragraph", id: "para-stable", segments: [{ text: "Newer paragraph" }] },
+          { type: "heading", id: "heading-stable", level: 1, segments: [{ text: "Heading text" }] },
         ],
       },
     },
   });
   expect(editResponse.status()).toBe(200);
-  const edited = (await editResponse.json()) as { version: number };
-  const newerVersion = edited.version;
 
-  const proposalResponse = await request.post(`/posts/${postId}/proposal/accept`, {
-    data: {
-      proposal: {
-        postId,
-        basedOnVersion,
-        selectedBlockIds: [paraId],
-        changes: [
-          {
-            blockId: paraId,
-            type: "paragraph",
-            beforeText: beforePara,
-            afterText: "Proposed paragraph",
-          },
-        ],
-      },
-    },
+  const acceptResponse = await request.post(`/posts/${postId}/proposal/accept`, {
+    data: { proposalId: proposal.proposalId },
   });
-  expect(proposalResponse.status()).toBe(409);
+  expect(acceptResponse.status()).toBe(409);
 
   const afterDoc = readDocument(postId);
-  expect(afterDoc?.version).toBe(newerVersion);
-  expect(afterDoc?.document?.blocks?.[0]?.segments?.[0]?.text).toBe(newerPara);
-});
-
-test("proposal with unselected changed block returns 400 and does not write", async ({
-  request,
-}) => {
-  const title = `Invalid scope proposal ${Date.now()}`;
-  const postId = await createDraft(request, title);
-
-  const paraId = "para-stable";
-  const headingId = "heading-stable";
-  const beforePara = "Original paragraph";
-  const headingText = "Heading text";
-
-  const saveResponse = await request.post(`/posts/${postId}`, {
-    data: {
-      version: 5,
-      document: {
-        version: 5,
-        blocks: [
-          { type: "paragraph", id: paraId, segments: [{ text: beforePara }] },
-          { type: "heading", id: headingId, level: 1, segments: [{ text: headingText }] },
-        ],
-      },
-    },
-  });
-  expect(saveResponse.status()).toBe(200);
-  const saved = (await saveResponse.json()) as { version: number };
-  const basedOnVersion = saved.version;
-
-  const beforeDoc = readDocument(postId);
-
-  const proposalResponse = await request.post(`/posts/${postId}/proposal/accept`, {
-    data: {
-      proposal: {
-        postId,
-        basedOnVersion,
-        selectedBlockIds: [paraId],
-        changes: [
-          {
-            blockId: paraId,
-            type: "paragraph",
-            beforeText: beforePara,
-            afterText: "Proposed paragraph",
-          },
-          {
-            blockId: headingId,
-            type: "heading",
-            beforeText: headingText,
-            afterText: "Changed heading",
-          },
-        ],
-      },
-    },
-  });
-  expect(proposalResponse.status()).toBe(400);
-
-  const afterDoc = readDocument(postId);
-  expect(afterDoc?.version).toBe(beforeDoc?.version);
-  expect(afterDoc?.document).toEqual(beforeDoc?.document);
+  expect(afterDoc?.document?.blocks?.[0]?.segments?.[0]?.text).toBe("Newer paragraph");
 });

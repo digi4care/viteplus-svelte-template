@@ -24,7 +24,6 @@ test("proposal generation sends new block kinds to the writer as text", async ()
       items: [{ text: [{ text: "checked task" }], checked: true }],
     },
     { type: "code", id: "code", text: "const answer = 42" },
-    { type: "divider", id: "divider" },
   ];
   const writer: ProposalWriter = {
     async generateProposal(input) {
@@ -34,7 +33,6 @@ test("proposal generation sends new block kinds to the writer as text", async ()
         "one\ntwo",
         "checked task",
         "const answer = 42",
-        "",
       ]);
       return {
         changes: input.selectedBlocks.map((block) => ({ blockId: block.id, text: block.text })),
@@ -56,6 +54,33 @@ test("proposal generation sends new block kinds to the writer as text", async ()
   expect(result.changes.map((change) => change.type)).toEqual(
     addedBlocks.map((block) => block.type),
   );
+});
+
+test("generation rejects non-editable block types before calling the writer", async () => {
+  let writerCalled = false;
+  const writer: ProposalWriter = {
+    async generateProposal() {
+      writerCalled = true;
+      return { changes: [] };
+    },
+  };
+  const service = new ProposalService({
+    writer,
+    getDocument: () =>
+      doc(1, [
+        { type: "divider", id: "divider" },
+        { type: "image", id: "image", alt: "alt", url: "https://example.com/x.png" },
+      ]),
+  });
+  await expect(
+    service.generateProposal({
+      postId: 7,
+      version: 1,
+      instruction: "Rewrite",
+      selectedBlockIds: ["divider"],
+    }),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(writerCalled).toBe(false);
 });
 
 test("generation returns an inert version-bound proposal with only selected changes", async () => {

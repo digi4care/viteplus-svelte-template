@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openBlockEditor } from "./editor-helpers";
+import { seedFakePeerRoute } from "./fake-acp-peer";
 
 function readDocument(postId: number): { document?: { blocks?: unknown[] } } | undefined {
   const dataDir = process.env.BLOG_DATA_DIR!;
@@ -38,28 +39,9 @@ test("passage proposal on a list applies only to the selected item", async ({ pa
     },
   });
   expect(saveResponse.status()).toBe(200);
-  const saved = (await saveResponse.json()) as { version: number };
+  await saveResponse.json();
 
-  await page.route(`**/posts/${postId}/proposal`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        postId,
-        basedOnVersion: saved.version,
-        selectedBlockIds: ["list-target"],
-        scope: [{ blockId: "list-target", start: 0, end: 5 }],
-        changes: [
-          {
-            blockId: "list-target",
-            type: "list",
-            beforeText: "First",
-            afterText: "Revised",
-          },
-        ],
-      }),
-    });
-  });
+  await seedFakePeerRoute(request);
 
   await page.goto(`/posts/${postId}`);
   const editor = await openBlockEditor(page, 1);
@@ -87,7 +69,7 @@ test("passage proposal on a list applies only to the selected item", async ({ pa
     {
       type: "list",
       id: "list-target",
-      items: [[{ text: "Revised" }, { text: " item" }], [{ text: "Second item" }]],
+      items: [[{ text: "First (rewritten)" }, { text: " item" }], [{ text: "Second item" }]],
     },
   ]);
 });

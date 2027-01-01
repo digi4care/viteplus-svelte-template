@@ -106,6 +106,52 @@ describe("resolveEffectiveAiSettings", () => {
     expect(none.routeSource).toBe("none");
   });
 
+  it("resolves model, thinking and mode from globals, falling back to the route model", () => {
+    const resolved = resolveEffectiveAiSettings(7, {
+      getPostAiSettings: () => noOverride,
+      getGlobalAiSettings: () => ({
+        ...globals,
+        model: "global-model",
+        thinking: "high",
+        mode: "tighten",
+      }),
+      listAiRoutes: () => [route("global-route", { model: "route-model" })],
+    });
+    expect(resolved.model).toBe("global-model");
+    expect(resolved.thinking).toBe("high");
+    expect(resolved.mode).toBe("tighten");
+
+    const routeModel = resolveEffectiveAiSettings(7, {
+      getPostAiSettings: () => noOverride,
+      getGlobalAiSettings: () => ({ ...globals, routeId: "global-route" }),
+      listAiRoutes: () => [route("global-route", { model: "route-model" })],
+    });
+    expect(routeModel.model).toBe("route-model");
+  });
+
+  it("prefers per-article model, thinking and mode when the override is on", () => {
+    const resolved = resolveEffectiveAiSettings(7, {
+      getPostAiSettings: () => ({
+        ...noOverride,
+        override: true,
+        routeId: "article-route",
+        model: "article-model",
+        thinking: "low",
+        mode: "expand",
+      }),
+      getGlobalAiSettings: () => ({
+        ...globals,
+        model: "global-model",
+        thinking: "high",
+        mode: "tighten",
+      }),
+      listAiRoutes: () => [route("global-route"), route("article-route")],
+    });
+    expect(resolved.model).toBe("article-model");
+    expect(resolved.thinking).toBe("low");
+    expect(resolved.mode).toBe("expand");
+  });
+
   it("keeps global tone when only the route override is on", () => {
     const resolved = resolveEffectiveAiSettings(7, {
       getPostAiSettings: () => ({ ...noOverride, override: true, routeId: "article-route" }),

@@ -8,17 +8,20 @@ import {
   type PostAiSettings,
 } from "#lib/server/db";
 
-export type EffectiveRouteSource = "override" | "global" | "default" | "first-active" | "none";
+type EffectiveRouteSource = "override" | "global" | "default" | "first-active" | "none";
 
-export type EffectiveAiSettings = {
+type EffectiveAiSettings = {
   route: AiRoute | null;
   routeSource: EffectiveRouteSource;
+  model: string;
+  thinking: string;
+  mode: string;
   tone: string;
   guidelines: string;
   toneOverride: boolean;
 };
 
-export type EffectiveAiSettingsDeps = {
+type EffectiveAiSettingsDeps = {
   getPostAiSettings: (postId: number) => PostAiSettings;
   getGlobalAiSettings: () => GlobalAiSettings;
   listAiRoutes: () => AiRoute[];
@@ -28,6 +31,18 @@ function activeRouteById(routes: AiRoute[], id: string | null): AiRoute | undefi
   if (!id) return undefined;
   const route = routes.find((candidate) => candidate.id === id);
   return route?.active ? route : undefined;
+}
+
+function resolveModelSelection(
+  post: PostAiSettings,
+  global: GlobalAiSettings,
+  route: AiRoute | null,
+): { model: string; thinking: string; mode: string } {
+  return {
+    model: (post.override ? post.model : global.model) || route?.model || "",
+    thinking: post.override ? post.thinking : global.thinking,
+    mode: post.override ? post.mode : global.mode,
+  };
 }
 
 export function resolveEffectiveAiSettings(
@@ -64,6 +79,7 @@ export function resolveEffectiveAiSettings(
   return {
     route,
     routeSource,
+    ...resolveModelSelection(post, global, route),
     tone: post.toneOverride ? post.tone : global.tone,
     guidelines: post.toneOverride ? post.guidelines : global.guidelines,
     toneOverride: post.toneOverride,

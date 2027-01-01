@@ -3,7 +3,7 @@ import type { PassageRange } from "#lib/components/editor/passage-scope";
 import { ProposalService, ProposalServiceError } from "./proposal-service";
 import { createAcpProposalWriter } from "./proposal-writer";
 
-export type GenerateProposalForPostInput = {
+type GenerateProposalForPostInput = {
   version: number;
   instruction: string;
   selectedBlockIds?: string[];
@@ -28,5 +28,8 @@ export async function generateProposalForPost(postId: number, input: GeneratePro
     instruction: input.instruction,
     ...(input.scope ? { scope: input.scope } : { selectedBlockIds: input.selectedBlockIds ?? [] }),
     guidance: { tone: effective.tone, guidelines: effective.guidelines },
+    model: effective.model,
+    thinking: effective.thinking,
+    mode: effective.mode,
   });
 }

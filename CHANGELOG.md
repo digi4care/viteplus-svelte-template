@@ -11,6 +11,10 @@ change at any time and the public API is not considered stable.
 
 ## [Unreleased]
 
+### Fixed
+
+- PR #18 recovery programme (see `docs/pr18-recovery-plan.md`): CI install now succeeds by explicitly denying the `assertcheck` postinstall in `pnpm-workspace.yaml`; unsafe link schemes (`javascript:`, `data:`, protocol-relative) and unsafe CSS colours are rejected at parse, serialization, document validation, stored-document load and rendering; ACP peers are spawned with a minimal allowlisted environment (route `env` only, dangerous keys dropped) and `omp` routes always keep their tool-free flags; the effective model is sent as `modelId` in `session/new` and thinking/mode as prompt steering; proposal accept now consumes a server-issued single-use `proposalId` instead of trusting client-supplied proposals, and table/divider/image blocks are rejected as non-editable proposal targets; ACP output buffers are capped at 1 MiB.
+
 ### Added
 
 - Added an end-to-end test proving proposal generation through the real `/proposal` path: a fake ACP peer is seeded as a configured route via the Settings API, the editor generates and accepts a proposal, and the persisted document is asserted — no fetch mocking.
