@@ -23,6 +23,7 @@
   } from "#lib/components/editor/editor-panels";
   import { rememberLastArticleId } from "#lib/last-article";
   import { moveCommandMenu } from "#lib/components/editor/command-menu";
+  import { createHistory } from "#lib/components/editor/history";
   import {
     clearedReviewState,
     hasNonEmptyReviewText,
@@ -505,6 +506,7 @@
 
     if (blocksEqual(blocks, updated)) return;
 
+    recordHistory("reorder");
     blocks = updated;
     persistBlocksNow();
   });
@@ -520,6 +522,66 @@
   let openActionsBlockId = $state<string | null>(null);
   let blockActionsOpener: HTMLButtonElement | null = null;
   let editingBlockId = $state<string | null>(null);
+  const history = createHistory();
+  let historyVersion = $state(0);
+  const canUndo = $derived.by(() => {
+    void historyVersion;
+    return history.canUndo();
+  });
+  const canRedo = $derived.by(() => {
+    void historyVersion;
+    return history.canRedo();
+  });
+
+  function recordHistory(label: string): void {
+    history.record(blocks, label);
+    historyVersion += 1;
+  }
+
+  function undoEdit(): void {
+    if (!editorReady) return;
+    const previous = history.undo(blocks);
+    if (!previous) return;
+    historyVersion += 1;
+    blocks = previous;
+    editingBlockId = null;
+    passageScope = null;
+    passageScopeFingerprint = null;
+    scheduleSave();
+  }
+
+  function redoEdit(): void {
+    if (!editorReady) return;
+    const next = history.redo(blocks);
+    if (!next) return;
+    historyVersion += 1;
+    blocks = next;
+    editingBlockId = null;
+    passageScope = null;
+    passageScopeFingerprint = null;
+    scheduleSave();
+  }
+
+  function handleHistoryKeydown(event: KeyboardEvent): void {
+    if (!(event.ctrlKey || event.metaKey) || !editorReady) return;
+    if (noteModalBlockId || assistantModalOpen || toneModalOpen) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLSelectElement ||
+      (target instanceof HTMLTextAreaElement && !target.id.startsWith("block-"))
+    ) {
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === "z" && !event.shiftKey) {
+      event.preventDefault();
+      undoEdit();
+    } else if ((key === "z" && event.shiftKey) || key === "y") {
+      event.preventDefault();
+      redoEdit();
+    }
+  }
   let linkUrlDraft = $state("");
   let passageScope = $state<PassageRange[] | null>(null);
   let passageScopeFingerprint = $state<string | null>(null);
@@ -1108,6 +1170,7 @@
 
   function updateBlockText(index: number, value: string) {
     if (!editorReady) return;
+    recordHistory(`text:${blocks[index]?.id ?? index}`);
     blocks = blocks.map((block, blockIndex) =>
       blockIndex !== index
         ? block
@@ -1147,6 +1210,7 @@
       ].includes(value)
     )
       return;
+    recordHistory(`type:${blocks[index]?.id ?? index}`);
     blocks = blocks.map((block, blockIndex) => {
       if (blockIndex !== index) return block;
       const text = blockText(block);
@@ -1178,6 +1242,7 @@
 
   function addBlock() {
     if (!editorReady) return;
+    recordHistory("insert");
     const id = createBlockId();
     blocks = [...blocks, { type: "paragraph", id, segments: [] }];
     editingBlockId = id;
@@ -1187,6 +1252,7 @@
 
   function insertBlock(type: string, afterIndex = blocks.length - 1) {
     if (!editorReady) return;
+    recordHistory("insert");
     const id = createBlockId();
     const block: PostBlock =
       type === "heading"
@@ -1294,6 +1360,7 @@
     assert.greaterOrEqual(index, 0, "Moved block must exist in the document");
     const target = index + delta;
     if (target < 0 || target >= blocks.length) return;
+    recordHistory(`move:${blockId}`);
     const updated = [...blocks];
     const moved = updated[index];
     assert.notNil(moved, "Moved block must exist at its document index");
@@ -1359,6 +1426,7 @@
 
   function deleteBlockById(blockId: string) {
     if (!editorReady) return;
+    recordHistory(`delete:${blockId}`);
     blocks = blocks.filter((block) => block.id !== blockId);
     if (openActionsBlockId === blockId) openActionsBlockId = null;
     if (pendingDeleteBlockId === blockId) pendingDeleteBlockId = null;
@@ -1386,6 +1454,7 @@
     isHeader: boolean,
   ) {
     if (!editorReady) return;
+    recordHistory(`table-cell:${blockId}:${rowIndex}:${cellIndex}:${isHeader}`);
     blocks = blocks.map((block) =>
       block.id === blockId && block.type === "table"
         ? {
@@ -1410,6 +1479,7 @@
 
   function addTableRow(blockId: string) {
     if (!editorReady) return;
+    recordHistory(`table-row:${blockId}`);
     blocks = blocks.map((block) =>
       block.id === blockId && block.type === "table"
         ? { ...block, rows: [...block.rows, block.header.map(() => [])] }
@@ -1420,6 +1490,7 @@
 
   function removeTableRow(blockId: string, rowIndex: number) {
     if (!editorReady) return;
+    recordHistory(`table-row:${blockId}`);
     blocks = blocks.map((block) =>
       block.id === blockId && block.type === "table" && block.rows.length > 1
         ? { ...block, rows: block.rows.filter((_, index) => index !== rowIndex) }
@@ -1430,6 +1501,7 @@
 
   function updateImageField(blockId: string, field: "alt" | "url", value: string) {
     if (!editorReady) return;
+    recordHistory(`image:${blockId}:${field}`);
     blocks = blocks.map((block) =>
       block.id === blockId && block.type === "image" ? { ...block, [field]: value } : block,
     );
@@ -1561,6 +1633,7 @@
       saveQueued = false;
       saveInFlight = false;
       version = result.version;
+      recordHistory("accept");
       blocks = result.document.blocks.map((block) => ({ ...block }));
       savedBlocks = cloneBlocks(result.document.blocks);
       status = "Saved";
@@ -1771,7 +1844,12 @@
 <svelte:head>
   <title>{data.post.title}</title>
 </svelte:head>
-<svelte:window onkeydown={handleNoteKeydown} />
+<svelte:window
+  onkeydown={(event) => {
+    handleNoteKeydown(event);
+    handleHistoryKeydown(event);
+  }}
+/>
 
 <section class="editor-workspace mx-auto flex w-full flex-1 flex-col px-4 py-4 text-text sm:px-6">
   <header class="editor-toolbar" aria-label="Editor toolbar">
@@ -1789,6 +1867,22 @@
         title="Insert paragraph"
         onclick={addBlock}
         disabled={!editorReady}>＋</button
+      >
+      <button
+        class="editor-icon-button"
+        type="button"
+        aria-label="Undo"
+        title="Undo (Ctrl/Cmd+Z)"
+        onclick={undoEdit}
+        disabled={!editorReady || !canUndo}>↩</button
+      >
+      <button
+        class="editor-icon-button"
+        type="button"
+        aria-label="Redo"
+        title="Redo (Ctrl/Cmd+Shift+Z)"
+        onclick={redoEdit}
+        disabled={!editorReady || !canRedo}>↪</button
       >
       <button
         class="editor-icon-button overview-toggle"
@@ -2221,12 +2315,14 @@
                             onchange={(event) => {
                               const target = event.currentTarget;
                               const level = Number(target.value);
-                              if (level >= 1 && level <= 6)
+                              if (level >= 1 && level <= 6) {
+                                recordHistory(`heading-level:${block.id}`);
                                 blocks = blocks.map((entry) =>
                                   entry.id === block.id && entry.type === "heading"
                                     ? { ...entry, level: level as 1 | 2 | 3 | 4 | 5 | 6 }
                                     : entry,
                                 );
+                              }
                               scheduleSave();
                             }}
                             >{#each [1, 2, 3, 4, 5, 6] as level}<option value={level}
@@ -2264,6 +2360,7 @@
                                     flaggedBlockIds = flaggedBlockIds.filter(
                                       (id) => id !== block.id,
                                     );
+                                    recordHistory(`task:${block.id}:${taskIndex}`);
                                     blocks = blocks.map((entry) =>
                                       entry.id === block.id && entry.type === "task-list"
                                         ? {
