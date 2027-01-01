@@ -524,8 +524,14 @@
   let editingBlockId = $state<string | null>(null);
   const history = createHistory();
   let historyVersion = $state(0);
-  const canUndo = $derived(historyVersion >= 0 && history.canUndo());
-  const canRedo = $derived(historyVersion >= 0 && history.canRedo());
+  const canUndo = $derived.by(() => {
+    void historyVersion;
+    return history.canUndo();
+  });
+  const canRedo = $derived.by(() => {
+    void historyVersion;
+    return history.canRedo();
+  });
 
   function recordHistory(label: string): void {
     history.record(blocks, label);
@@ -1189,7 +1195,6 @@
 
   function updateBlockType(index: number, value: string) {
     if (!editorReady) return;
-    recordHistory(`type:${blocks[index]?.id ?? index}`);
     if (
       ![
         "paragraph",
@@ -1205,6 +1210,7 @@
       ].includes(value)
     )
       return;
+    recordHistory(`type:${blocks[index]?.id ?? index}`);
     blocks = blocks.map((block, blockIndex) => {
       if (blockIndex !== index) return block;
       const text = blockText(block);

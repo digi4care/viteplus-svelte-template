@@ -68,6 +68,16 @@ describe("editor history", () => {
     expect(history.undo([paragraph("p1", "1")])).toBeNull();
   });
 
+  it("a coalesced record still clears the redo stack", () => {
+    const history = createHistory();
+    const first = [paragraph("p1", "One")];
+    const second = [paragraph("p1", "Two")];
+    history.record(first, "text:p1");
+    expect(history.undo(second)).toEqual(first);
+    history.record(first, "text:p1");
+    expect(history.canRedo()).toBe(false);
+  });
+
   it("reset clears both stacks", () => {
     const history = createHistory();
     history.record([paragraph("p1", "One")], "edit");

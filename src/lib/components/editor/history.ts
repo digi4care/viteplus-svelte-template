@@ -34,6 +34,7 @@ export function createHistory(capacity: number = DEFAULT_CAPACITY): EditorHistor
     record(blocks, label) {
       assert.array(blocks, "Recorded blocks must be an array");
       assert.notEmpty(label, "History entry label must not be empty");
+      redoStack.length = 0;
       const last = undoStack.at(-1);
       if (last && last.label === label && Date.now() - last.recordedAt <= COALESCING_MS) {
         return;
@@ -42,7 +43,6 @@ export function createHistory(capacity: number = DEFAULT_CAPACITY): EditorHistor
       while (undoStack.length > capacity) {
         undoStack.shift();
       }
-      redoStack.length = 0;
     },
 
     undo(current) {
