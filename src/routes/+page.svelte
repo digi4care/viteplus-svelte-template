@@ -1,67 +1,102 @@
 <script lang="ts">
-  import svelte from "#lib/assets/svelte.svg";
-  import viteplus from "#lib/assets/viteplus.svg";
-  import ClickCounter from "#lib/components/ClickCounter.svelte";
+  import type { PageProps } from "./$types";
+
+  let { data }: PageProps = $props();
+  const latestPost = $derived(data.posts[0]);
+  const updatedAtFormat = new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  });
+  function formatUpdatedAt(iso: string): string {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? iso : updatedAtFormat.format(date);
+  }
 </script>
 
-<svelte:head>
-  <title>VitePlus + SvelteKit</title>
-</svelte:head>
+<svelte:head><title>Home · Draftroom</title></svelte:head>
 
-<section
-  id="home"
-  aria-labelledby="home-title"
-  class="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center"
->
-  <div class="flex items-center gap-8 max-[374px]:gap-4">
-    <img
-      src={viteplus}
-      alt="VitePlus"
-      class="h-32 max-[374px]:h-24 transition-opacity duration-300 hover:opacity-80"
-    />
-    <span class="text-5xl font-light text-text-muted">+</span>
-    <img
-      src={svelte}
-      alt="Svelte"
-      class="h-32 max-[374px]:h-24 transition-opacity duration-300 hover:opacity-80"
-    />
+<section class="page-wrap">
+  <header class="section-heading">
+    <div>
+      <h2>Writing overview</h2>
+      <p>A quiet snapshot of your writing workspace.</p>
+    </div>
+  </header>
+  <section class="kpi-grid" aria-label="Writing overview">
+    <article class="kpi-card">
+      <span class="kpi-icon" aria-hidden="true">▤</span>
+      <p>Drafts in progress</p>
+      <strong>{data.draftsInProgress}</strong><small>Saved documents</small>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-icon" aria-hidden="true">✓</span>
+      <p>Ready to publish</p>
+      <strong>{data.readyCount}</strong><small>Ready articles</small>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-icon" aria-hidden="true">¶</span>
+      <p>Words in saved documents</p>
+      <strong>{data.totalWords.toLocaleString("en-US")}</strong><small>Across your articles</small>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-icon" aria-hidden="true">◷</span>
+      <p>Most recently updated</p>
+      <strong class="kpi-date">{latestPost ? formatUpdatedAt(latestPost.updated_at) : "—"}</strong
+      ><small>{latestPost?.title ?? "No saved documents"}</small>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-icon" aria-hidden="true">◎</span>
+      <p>Active routes / clients</p>
+      <strong>{data.activeConfigurations}</strong><small>Configured and active</small>
+    </article>
+  </section>
+  <div class="home-grid">
+    <section class="content-panel" aria-labelledby="recent-articles-title">
+      <header class="panel-heading">
+        <div>
+          <h3 id="recent-articles-title">Recent articles</h3>
+          <p>Your latest saved writing.</p>
+        </div>
+        <a href="/posts">View all articles</a>
+      </header>
+      {#if data.posts.length}
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Article</th><th>Updated</th><th>Words</th></tr></thead><tbody>
+              {#each data.posts.slice(0, 5) as post (post.id)}<tr
+                  ><td><a href={`/posts/${post.id}`}>{post.title}</a></td><td
+                    >{formatUpdatedAt(post.updated_at)}</td
+                  ><td>{post.wordCount.toLocaleString("en-US")}</td></tr
+                >{/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}<div class="empty-state">
+          <h3>No articles yet</h3>
+          <p>Create a draft to start writing.</p>
+          <a class="primary-action" href="/posts/new">Create a draft</a>
+        </div>{/if}
+    </section>
+    <aside class="content-panel focus-panel">
+      <header class="panel-heading">
+        <div>
+          <h3>Today's focus</h3>
+          <p>A small, data-derived next step.</p>
+        </div>
+      </header>
+      {#if latestPost}<p class="focus-kicker">Continue writing</p>
+        <h4>{latestPost.title}</h4>
+        <p>
+          Pick up your most recently updated document, last saved {formatUpdatedAt(
+            latestPost.updated_at,
+          )}.
+        </p>
+        <a href={`/posts/${latestPost.id}`}>Continue last draft <span aria-hidden="true">→</span></a
+        >
+      {:else}<p class="focus-kicker">Start here</p>
+        <h4>Create your first draft</h4>
+        <p>Your focus will reflect saved articles as your workspace fills up.</p>
+        <a href="/posts/new">Open editor <span aria-hidden="true">→</span></a>{/if}
+    </aside>
   </div>
-  <h1 id="home-title" class="text-5xl font-bold">VitePlus + SvelteKit</h1>
-  <p class="text-xl text-text-muted">Modern, fast and optimized development environment</p>
-  <p class="text-sm text-text-muted">
-    This is a fictional portfolio demo; the people and projects described here are made up.
-  </p>
-  <div class="flex flex-wrap justify-center gap-8">
-    <a
-      href="https://viteplus.dev"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="rounded-lg border border-border px-6 py-3 text-accent transition-colors hover:border-border-hover"
-    >
-      VitePlus Documentation
-    </a>
-    <a
-      href="https://svelte.dev/docs/kit"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="rounded-lg border border-border px-6 py-3 text-accent transition-colors hover:border-border-hover"
-    >
-      SvelteKit Documentation
-    </a>
-  </div>
-  <ClickCounter />
-</section>
-
-<section id="projects" aria-labelledby="projects-title" class="mx-auto w-full max-w-3xl px-6 py-12">
-  <h2 id="projects-title" class="text-3xl font-bold">Projects</h2>
-  <p class="mt-4 text-text-muted">
-    Fictional demo projects: an imaginary neighborhood garden planner and a made-up recipe journal.
-  </p>
-</section>
-
-<section id="about" aria-labelledby="about-title" class="mx-auto w-full max-w-3xl px-6 py-12">
-  <h2 id="about-title" class="text-3xl font-bold">About</h2>
-  <p class="mt-4 text-text-muted">
-    This profile is fictional and exists only to demonstrate a same-page portfolio layout.
-  </p>
 </section>

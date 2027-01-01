@@ -27,8 +27,11 @@ lerna-debug.log*
 !.env.example
 !.env.test
 
-# Output
+# Generated output and caches
 .output
+.vite/
+coverage/
+*.tsbuildinfo
 .vercel
 .netlify
 .wrangler
@@ -46,3 +49,11 @@ Thumbs.db
 !.vscode/
 !.vscode/settings.json
 !.vscode/extensions.json
+
+# Test-generated artifacts
+test-results/
+playwright-report/
+
+# Local agent and issue-tracker data
+.agents/
+.beads/

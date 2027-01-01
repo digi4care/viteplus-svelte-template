@@ -1,0 +1,13 @@
+- src/lib/server/ai-settings-validation.ts nullableId silent-exit — null explicitly clears a selected route; non-null values are validated.
+- src/lib/server/ai-settings-validation.ts stringInput default-param — required strings are the common contract; allowEmpty is passed explicitly for optional text fields.
+- src/lib/server/db.ts resolveDataDir optional-chain — environment variables are optional; unset XDG_DATA_HOME deliberately uses the documented per-user data path.
+- src/lib/server/db.ts getPostById nullish-fallback — a missing article is an expected lookup result and callers respond with 404.
+- src/lib/server/acp-discovery.ts modelNames silent-exit, silent-ternary — malformed or unsupported peer-advertised model entries are excluded and leave model selection on the explicit unverified free-text fallback.
+- src/lib/server/acp-discovery.ts discoverRoute silent-skip — unrelated ACP notifications and malformed stdout lines are ignored while the request waits for its matching response or times out as unverified.
+- src/routes/posts/[postId=integer]/proposal/accept/+server.test.svelte.ts createPostWithText unguarded-env — test setup assigns a fresh temporary database directory before calling the database API.
+- src/lib/last-article.ts readStoredLastArticleId swallowed-catch — localStorage may be unavailable; the documented contract is a null fallback to a new draft.
+- src/lib/last-article.ts rememberLastArticleId swallowed-catch — localStorage may be unavailable; remembering the last article is best-effort and navigation falls back to a new draft.
+- src/lib/segments.ts isSafeLinkUrl, isSafeCssColor nullish-fallback — predicates return false for non-string input by contract; the `?? -1` code-point guard is unreachable for valid strings.
+- src/lib/server/acp-env.ts buildAcpEnv silent-skip — dangerous or malformed route env keys are deliberately dropped; the allowlist is the contract.
+- src/lib/server/acp-env.ts ensureOmpSafetyArgs nullish-fallback — `at(-1)` on a non-empty command always yields the basename; empty commands are asserted.
+- src/lib/server/effective-ai-settings.ts resolveEffectiveAiSettings falsy-fallback — an empty model string means "unset" and deliberately falls back to the route model; empty thinking/mode are valid "unset" values.
